@@ -287,10 +287,10 @@
             ? '<p class="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">' + escapeHtml(meta.label) + '</p>'
             : '';
         return '' +
-        '<figure class="event-card group shrink-0 snap-start w-72 sm:w-80 bg-white rounded-xl border border-gray-100 shadow-sm hover:shadow-lg transition overflow-hidden cursor-zoom-in"' +
+        '<figure class="event-card group shrink-0 snap-start w-[85%] sm:w-[calc(50%-12px)] bg-white rounded-xl border border-gray-100 shadow-sm hover:shadow-lg transition overflow-hidden cursor-zoom-in"' +
         ' onclick="openLightbox(this)" data-src="' + escapeHtml(item.url) + '" data-cap="' + escapeHtml(meta.caption) + '">' +
             '<div class="overflow-hidden bg-gray-50">' +
-                '<img src="' + escapeHtml(item.url) + '" alt="' + escapeHtml(meta.caption) + '" loading="lazy" class="w-full h-56 object-cover">' +
+                '<img src="' + escapeHtml(item.url) + '" alt="' + escapeHtml(meta.caption) + '" loading="lazy" class="w-full h-56 sm:h-80 object-cover">' +
             '</div>' +
             '<figcaption class="p-5">' + dateLine +
                 '<p class="text-sm text-dark font-medium leading-snug">' + escapeHtml(meta.caption) + '</p>' +
@@ -321,6 +321,26 @@
             (a.noteEn ? '<p class="text-gray-600 leading-relaxed" data-vi="' + escapeHtml(a.noteVi) + '">' + escapeHtml(a.noteEn) + '</p>' : '') +
             pressRow +
         '</article>';
+    }
+
+    /* Newest first, but one photo per event comes first so the opening frames
+       show different events; the extra photos of an event already shown are
+       pushed to the end of the track. Photos share an event when their caption
+       matches, which is why "(1)", "(2)" is stripped from the file name. */
+    function orderPhotos(items) {
+        const sorted = items.slice().sort(function (a, b) {
+            const pa = parseName(a.name), pb = parseName(b.name);
+            if (pa.sort !== pb.sort) return pb.sort.localeCompare(pa.sort);
+            return a.name.localeCompare(b.name, "vi");
+        });
+
+        const seen = {}, firstOfEach = [], extras = [];
+        sorted.forEach(function (item) {
+            const key = parseName(item.name).caption.toLowerCase();
+            if (seen[key]) extras.push(item);
+            else { seen[key] = true; firstOfEach.push(item); }
+        });
+        return firstOfEach.concat(extras);
     }
 
     function sectionShell(s, bodyHtml, preHtml) {
@@ -365,12 +385,7 @@
             if (!r.items.length) {
                 return sectionShell(r.s, notice("No photos yet.", "Chưa có ảnh trong mục này."), pre);
             }
-            const sorted = r.items.slice().sort(function (a, b) {
-                const pa = parseName(a.name), pb = parseName(b.name);
-                if (pa.sort !== pb.sort) return pb.sort.localeCompare(pa.sort);
-                return a.name.localeCompare(b.name, "vi");
-            });
-            return sectionShell(r.s, sorted.map(cardHtml).join(""), pre);
+            return sectionShell(r.s, orderPhotos(r.items).map(cardHtml).join(""), pre);
         }).join("");
 
         // Cache English text only after the grid exists, then re-apply the
