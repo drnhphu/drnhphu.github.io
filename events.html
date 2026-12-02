@@ -290,7 +290,7 @@
         '<figure class="event-card group shrink-0 snap-start w-[85%] sm:w-[calc(50%-12px)] bg-white rounded-xl border border-gray-100 shadow-sm hover:shadow-lg transition overflow-hidden cursor-zoom-in"' +
         ' onclick="openLightbox(this)" data-src="' + escapeHtml(item.url) + '" data-cap="' + escapeHtml(meta.caption) + '">' +
             '<div class="overflow-hidden bg-gray-50">' +
-                '<img src="' + escapeHtml(item.url) + '" alt="' + escapeHtml(meta.caption) + '" loading="lazy" class="w-full h-56 sm:h-80 object-cover">' +
+                '<img src="' + escapeHtml(item.url) + '" alt="' + escapeHtml(meta.caption) + '" loading="lazy" class="w-full h-40 sm:h-56 object-cover">' +
             '</div>' +
             '<figcaption class="p-5">' + dateLine +
                 '<p class="text-sm text-dark font-medium leading-snug">' + escapeHtml(meta.caption) + '</p>' +
@@ -352,7 +352,7 @@
             '<h2 class="text-2xl font-serif font-bold text-dark mb-2" data-vi="' + escapeHtml(s.vi) + '">' + escapeHtml(s.en) + '</h2>' +
             '<p class="text-gray-500 mb-8" data-vi="' + escapeHtml(s.viSub) + '">' + escapeHtml(s.enSub) + '</p>' +
             pre +
-            '<div class="ev-shell relative">' +
+            '<div class="ev-shell relative w-full sm:max-w-[70%]">' +
                 '<div class="ev-track flex gap-6 overflow-x-auto snap-x snap-mandatory pb-2">' + bodyHtml + '</div>' +
                 '<button type="button" class="ev-arrow ev-prev hidden absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 w-10 h-10 rounded-full bg-white shadow-md border border-gray-100 text-gray-600 hover:text-primary z-10" aria-label="Trước"><i class="fa-solid fa-chevron-left"></i></button>' +
                 '<button type="button" class="ev-arrow ev-next hidden absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-10 h-10 rounded-full bg-white shadow-md border border-gray-100 text-gray-600 hover:text-primary z-10" aria-label="Sau"><i class="fa-solid fa-chevron-right"></i></button>' +
@@ -494,5 +494,63 @@
     buildPage();
     </script>
 
+<!-- Mobile navigation: builds a menu from the existing desktop links, so every
+     page keeps one source of truth for its nav and nothing needs duplicating.
+     Link ids are dropped on the copies and the labels are refreshed from the
+     desktop links each time the menu opens, which keeps both bilingual
+     mechanisms on this site working (data-vi attributes and id dictionaries). -->
+<script>
+(function () {
+    const nav = document.querySelector("nav");
+    if (!nav || nav.querySelector("[data-mobile-nav]")) return;
+
+    const desktop = nav.querySelector(".hidden.md\\:flex");
+    if (!desktop) return;
+    const links = Array.prototype.slice.call(desktop.querySelectorAll("a"));
+    if (!links.length) return;
+
+    const panel = document.createElement("div");
+    panel.setAttribute("data-mobile-nav", "");
+    panel.className = "hidden md:hidden border-t border-gray-100 bg-white shadow-lg";
+    const list = document.createElement("div");
+    list.className = "max-w-6xl mx-auto px-4 py-3 flex flex-col";
+    panel.appendChild(list);
+
+    const copies = links.map(function (a) {
+        const c = a.cloneNode(true);
+        c.removeAttribute("id");
+        c.className = "py-3 border-b border-gray-50 last:border-0 text-gray-700 hover:text-primary text-base font-medium";
+        c.addEventListener("click", function () { close(); });
+        list.appendChild(c);
+        return c;
+    });
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "md:hidden w-10 h-10 shrink-0 rounded-md border border-gray-200 text-gray-600 hover:text-primary flex items-center justify-center";
+    btn.setAttribute("aria-label", "Menu");
+    btn.setAttribute("aria-expanded", "false");
+    btn.innerHTML = '<i class="fa-solid fa-bars"></i>';
+
+    const host = desktop.parentElement;
+    const langToggle = host.querySelector(".lang-btn") ? host.querySelector(".lang-btn").parentElement : null;
+    if (langToggle && langToggle.parentElement === host) host.insertBefore(btn, langToggle);
+    else host.appendChild(btn);
+
+    nav.appendChild(panel);
+
+    function sync() {
+        links.forEach(function (a, i) { copies[i].textContent = a.textContent; });
+    }
+    function open()  { sync(); panel.classList.remove("hidden"); btn.setAttribute("aria-expanded", "true");  btn.innerHTML = '<i class="fa-solid fa-xmark"></i>'; }
+    function close() { panel.classList.add("hidden");            btn.setAttribute("aria-expanded", "false"); btn.innerHTML = '<i class="fa-solid fa-bars"></i>'; }
+
+    btn.addEventListener("click", function () {
+        panel.classList.contains("hidden") ? open() : close();
+    });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    window.addEventListener("resize", function () { if (window.innerWidth >= 768) close(); });
+})();
+</script>
 </body>
 </html>

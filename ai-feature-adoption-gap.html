@@ -167,5 +167,63 @@
         }
     </script>
 
+<!-- Mobile navigation: builds a menu from the existing desktop links, so every
+     page keeps one source of truth for its nav and nothing needs duplicating.
+     Link ids are dropped on the copies and the labels are refreshed from the
+     desktop links each time the menu opens, which keeps both bilingual
+     mechanisms on this site working (data-vi attributes and id dictionaries). -->
+<script>
+(function () {
+    const nav = document.querySelector("nav");
+    if (!nav || nav.querySelector("[data-mobile-nav]")) return;
+
+    const desktop = nav.querySelector(".hidden.md\\:flex");
+    if (!desktop) return;
+    const links = Array.prototype.slice.call(desktop.querySelectorAll("a"));
+    if (!links.length) return;
+
+    const panel = document.createElement("div");
+    panel.setAttribute("data-mobile-nav", "");
+    panel.className = "hidden md:hidden border-t border-gray-100 bg-white shadow-lg";
+    const list = document.createElement("div");
+    list.className = "max-w-6xl mx-auto px-4 py-3 flex flex-col";
+    panel.appendChild(list);
+
+    const copies = links.map(function (a) {
+        const c = a.cloneNode(true);
+        c.removeAttribute("id");
+        c.className = "py-3 border-b border-gray-50 last:border-0 text-gray-700 hover:text-primary text-base font-medium";
+        c.addEventListener("click", function () { close(); });
+        list.appendChild(c);
+        return c;
+    });
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "md:hidden w-10 h-10 shrink-0 rounded-md border border-gray-200 text-gray-600 hover:text-primary flex items-center justify-center";
+    btn.setAttribute("aria-label", "Menu");
+    btn.setAttribute("aria-expanded", "false");
+    btn.innerHTML = '<i class="fa-solid fa-bars"></i>';
+
+    const host = desktop.parentElement;
+    const langToggle = host.querySelector(".lang-btn") ? host.querySelector(".lang-btn").parentElement : null;
+    if (langToggle && langToggle.parentElement === host) host.insertBefore(btn, langToggle);
+    else host.appendChild(btn);
+
+    nav.appendChild(panel);
+
+    function sync() {
+        links.forEach(function (a, i) { copies[i].textContent = a.textContent; });
+    }
+    function open()  { sync(); panel.classList.remove("hidden"); btn.setAttribute("aria-expanded", "true");  btn.innerHTML = '<i class="fa-solid fa-xmark"></i>'; }
+    function close() { panel.classList.add("hidden");            btn.setAttribute("aria-expanded", "false"); btn.innerHTML = '<i class="fa-solid fa-bars"></i>'; }
+
+    btn.addEventListener("click", function () {
+        panel.classList.contains("hidden") ? open() : close();
+    });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    window.addEventListener("resize", function () { if (window.innerWidth >= 768) close(); });
+})();
+</script>
 </body>
 </html>
