@@ -55,10 +55,10 @@
                     <div class="hidden md:flex items-center space-x-4">
                         <a href="index.html#about" data-vi="Giới thiệu" class="text-gray-600 hover:text-primary text-sm font-medium transition">About</a>
                         <a href="index.html#experience" data-vi="Kinh nghiệm" class="text-gray-600 hover:text-primary text-sm font-medium transition">Experience</a>
-                        <a href="index.html#publications" data-vi="Công bố khoa học" class="text-gray-600 hover:text-primary text-sm font-medium transition">Publications</a>
+                        <a href="index.html#publications" data-vi="Công bố" class="text-gray-600 hover:text-primary text-sm font-medium transition">Publications</a>
                         <a href="materials.html" data-vi="Tài liệu" class="text-gray-600 hover:text-primary text-sm font-medium transition">Materials</a>
-                        <a href="index.html#free-tools" data-vi="Công cụ miễn phí" class="text-gray-600 hover:text-primary text-sm font-medium transition">Free Tools</a>
-                        <a href="events.html" data-vi="Sự kiện" class="text-primary text-sm font-semibold transition border-b-2 border-primary pb-1">Events</a>
+                        <a href="index.html#free-tools" data-vi="Công cụ" class="text-gray-600 hover:text-primary text-sm font-medium transition">Free Tools</a>
+                        <a href="events.html" data-vi="Sự kiện &amp; Giải thưởng" class="text-primary text-sm font-semibold transition border-b-2 border-primary pb-1">Events &amp; Awards</a>
                         <a href="blog.html" class="text-gray-600 hover:text-primary text-sm font-medium transition">Blog</a>
                         <a href="index.html#contact" data-vi="Liên hệ" class="px-5 py-2 rounded-md bg-primary text-white text-sm font-medium hover:bg-blue-800 transition shadow-sm">Contact</a>
                     </div>
@@ -165,6 +165,62 @@
           viSub: "Các chứng chỉ và chứng nhận chuyên môn." }
     ];
 
+    /* ==================================================================
+       FEATURED AWARDS — written by hand, shown at the top of the Awards
+       section above the photo grid. Use this for an award that deserves
+       its full name, context and press coverage; ordinary photos still
+       go in the folder and need no entry here.
+       Newest first (the list is rendered in the order written).
+       ================================================================== */
+    const HIGHLIGHTS = [
+        {
+            dateEn: "26 November 2026",
+            dateVi: "26/11/2026",
+            titleEn: "Khue Van Cac Award, Second Edition — one of ten outstanding young scientists in the social sciences and humanities",
+            titleVi: "Giải thưởng Khuê Văn Các lần thứ II — một trong mười nhà khoa học trẻ xuất sắc lĩnh vực Khoa học Xã hội và Nhân văn",
+            orgEn: "Central Committee of the Ho Chi Minh Communist Youth Union · Temple of Literature, Hanoi",
+            orgVi: "Trung ương Đoàn TNCS Hồ Chí Minh · Văn Miếu Quốc Tử Giám, Hà Nội",
+            noteEn: "The award runs every two years for researchers aged 35 and under. In 2026 the organisers received 55 nominations from 37 institutions; ten laureates were selected across six fields and disciplines. Each received a Certificate of Merit from the Union's Central Committee, the award emblem and a certificate of achievement.",
+            noteVi: "Giải thưởng được tổ chức hai năm một lần dành cho nhà khoa học không quá 35 tuổi. Năm 2026, Ban Tổ chức nhận 55 hồ sơ từ 37 cơ quan, đơn vị; mười người được chọn thuộc sáu ngành và liên ngành. Mỗi cá nhân nhận Bằng khen của Ban Chấp hành Trung ương Đoàn, Biểu trưng Giải thưởng và Giấy chứng nhận đoạt giải.",
+            press: [
+                { name: "Thanh Niên",            url: "https://thanhnien.vn/vinh-danh-10-nha-khoa-hoc-tre-linh-vuc-khoa-hoc-xa-hoi-va-nhan-van-185261126220139964.htm" },
+                { name: "Hànộimới",              url: "https://hanoimoi.vn/10-tri-thuc-tre-xuat-sac-nhan-giai-thuong-khue-van-cac-2026-1767809.html" },
+                { name: "Thể thao &amp; Văn hóa", url: "https://thethaovanhoa.vn/ton-vinh-10-nha-khoa-hoc-tre-xuat-sac-trong-linh-vuc-khoa-hoc-xa-hoi-va-nhan-van-2026112621195248.htm" }
+            ]
+        },
+        {
+            dateEn: "2026",
+            dateVi: "2026",
+            titleEn: "\"Uncle Ho\" Badge for individuals with outstanding achievements",
+            titleVi: "Huy hiệu Bác Hồ dành cho cá nhân có thành tích xuất sắc",
+            orgEn: "",
+            orgVi: "",
+            noteEn: "",
+            noteVi: "",
+            press: []
+        },
+        {
+            dateEn: "26 December 2025",
+            dateVi: "26/12/2025",
+            titleEn: "Young Scientist with Outstanding International Publications",
+            titleVi: "Nhà khoa học trẻ có công bố quốc tế xuất sắc",
+            orgEn: "Vietnam National University, Ho Chi Minh City",
+            orgVi: "Đại học Quốc gia Thành phố Hồ Chí Minh",
+            noteEn: "Awarded alongside the Prime Minister's Certificate of Merit ceremony at VNU-HCM, recognising more than thirty published papers in the social sciences and more than ten Q1 and Q2 journal articles over the preceding three years.",
+            noteVi: "Được trao trong Lễ trao tặng Bằng khen của Thủ tướng Chính phủ tại ĐHQG-HCM, ghi nhận hơn ba mươi bài báo khoa học trong lĩnh vực khoa học xã hội và hơn mười công bố trên tạp chí xếp hạng Q1 và Q2 trong ba năm trước đó.",
+            press: []
+        }
+        /* ---------- TEMPLATE: copy this block for a new featured award ----
+        ,{
+            dateEn: "", dateVi: "",
+            titleEn: "", titleVi: "",
+            orgEn: "",   orgVi: "",
+            noteEn: "",  noteVi: "",
+            press: [ { name: "Tên báo", url: "https://..." } ]
+        }
+        ------------------------------------------------------------------ */
+    ];
+
     const IMAGE_RE = /\.(jpe?g|png|webp|gif|avif)$/i;
     const CACHE_MINUTES = 30;
 
@@ -227,11 +283,40 @@
         '</figure>';
     }
 
-    function sectionShell(s, bodyHtml) {
+    function highlightHtml(a) {
+        const chips = (a.press || []).map(function (s) {
+            return '<a href="' + escapeHtml(s.url) + '" target="_blank" rel="noopener" ' +
+                   'class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full border border-gray-200 ' +
+                   'text-xs font-medium text-gray-600 hover:border-primary hover:text-primary transition">' +
+                   '<i class="fa-regular fa-newspaper"></i>' + s.name + '</a>';
+        }).join("");
+
+        const pressRow = chips
+            ? '<div class="mt-5 pt-5 border-t border-gray-100">' +
+                  '<p class="text-xs font-bold uppercase tracking-wider text-gray-400 mb-3" data-vi="Báo chí đưa tin">In the press</p>' +
+                  '<div class="flex flex-wrap gap-2">' + chips + '</div>' +
+              '</div>'
+            : '';
+
+        return '' +
+        '<article class="bg-white rounded-xl border border-gray-100 border-l-4 border-l-primary shadow-sm p-6 md:p-8">' +
+            '<p class="text-xs font-semibold uppercase tracking-wider text-secondary mb-3" data-vi="' + escapeHtml(a.dateVi) + '">' + escapeHtml(a.dateEn) + '</p>' +
+            '<h3 class="text-xl font-serif font-bold text-dark mb-2 leading-snug" data-vi="' + escapeHtml(a.titleVi) + '">' + escapeHtml(a.titleEn) + '</h3>' +
+            (a.orgEn ? '<p class="text-sm font-medium text-secondary mb-4" data-vi="' + escapeHtml(a.orgVi) + '">' + escapeHtml(a.orgEn) + '</p>' : '') +
+            (a.noteEn ? '<p class="text-gray-600 leading-relaxed" data-vi="' + escapeHtml(a.noteVi) + '">' + escapeHtml(a.noteEn) + '</p>' : '') +
+            pressRow +
+        '</article>';
+    }
+
+    function sectionShell(s, bodyHtml, preHtml) {
+        const pre = preHtml
+            ? '<div class="flex flex-col gap-6 mb-10">' + preHtml + '</div>'
+            : '';
         return '' +
         '<section id="' + s.id + '" class="max-w-6xl mx-auto py-14 border-b border-gray-100 last:border-0">' +
             '<h2 class="text-2xl font-serif font-bold text-dark mb-2" data-vi="' + escapeHtml(s.vi) + '">' + escapeHtml(s.en) + '</h2>' +
             '<p class="text-gray-500 mb-8" data-vi="' + escapeHtml(s.viSub) + '">' + escapeHtml(s.enSub) + '</p>' +
+            pre +
             '<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">' + bodyHtml + '</div>' +
         '</section>';
     }
@@ -249,20 +334,24 @@
         }));
 
         document.getElementById("sections").innerHTML = results.map(function (r) {
+            // Featured awards are hand-written and always render, even if the
+            // photo folder is empty or unreachable.
+            const pre = r.s.id === "awards" ? HIGHLIGHTS.map(highlightHtml).join("") : "";
+
             if (r.error) {
                 return sectionShell(r.s, notice(
                     "Photos could not be loaded right now. Please refresh in a moment.",
-                    "Chưa tải được ảnh. Vui lòng tải lại trang sau ít phút."));
+                    "Chưa tải được ảnh. Vui lòng tải lại trang sau ít phút."), pre);
             }
             if (!r.items.length) {
-                return sectionShell(r.s, notice("No photos yet.", "Chưa có ảnh trong mục này."));
+                return sectionShell(r.s, notice("No photos yet.", "Chưa có ảnh trong mục này."), pre);
             }
             const sorted = r.items.slice().sort(function (a, b) {
                 const pa = parseName(a.name), pb = parseName(b.name);
                 if (pa.sort !== pb.sort) return pb.sort.localeCompare(pa.sort);
                 return a.name.localeCompare(b.name, "vi");
             });
-            return sectionShell(r.s, sorted.map(cardHtml).join(""));
+            return sectionShell(r.s, sorted.map(cardHtml).join(""), pre);
         }).join("");
 
         // Cache English text only after the grid exists, then re-apply the
