@@ -40,6 +40,11 @@
         .lang-btn { transition: all .15s ease; }
         .event-card img { transition: transform .4s ease; }
         .event-card:hover img { transform: scale(1.05); }
+        .ev-track { scrollbar-width: none; -ms-overflow-style: none; }
+        .ev-track::-webkit-scrollbar { display: none; }
+        .ev-arrow { opacity: 0; transition: opacity .2s ease; }
+        .ev-shell:hover .ev-arrow, .ev-arrow:focus-visible { opacity: 1; }
+        @media (hover: none) { .ev-arrow { display: none; } }
     </style>
 </head>
 <body class="bg-white text-gray-800 antialiased selection:bg-primary selection:text-white">
@@ -282,7 +287,7 @@
             ? '<p class="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2">' + escapeHtml(meta.label) + '</p>'
             : '';
         return '' +
-        '<figure class="event-card group bg-white rounded-xl border border-gray-100 shadow-sm hover:shadow-lg transition overflow-hidden cursor-zoom-in"' +
+        '<figure class="event-card group shrink-0 snap-start w-72 sm:w-80 bg-white rounded-xl border border-gray-100 shadow-sm hover:shadow-lg transition overflow-hidden cursor-zoom-in"' +
         ' onclick="openLightbox(this)" data-src="' + escapeHtml(item.url) + '" data-cap="' + escapeHtml(meta.caption) + '">' +
             '<div class="overflow-hidden bg-gray-50">' +
                 '<img src="' + escapeHtml(item.url) + '" alt="' + escapeHtml(meta.caption) + '" loading="lazy" class="w-full h-56 object-cover">' +
@@ -327,12 +332,16 @@
             '<h2 class="text-2xl font-serif font-bold text-dark mb-2" data-vi="' + escapeHtml(s.vi) + '">' + escapeHtml(s.en) + '</h2>' +
             '<p class="text-gray-500 mb-8" data-vi="' + escapeHtml(s.viSub) + '">' + escapeHtml(s.enSub) + '</p>' +
             pre +
-            '<div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-8">' + bodyHtml + '</div>' +
+            '<div class="ev-shell relative">' +
+                '<div class="ev-track flex gap-6 overflow-x-auto snap-x snap-mandatory pb-2">' + bodyHtml + '</div>' +
+                '<button type="button" class="ev-arrow ev-prev hidden absolute left-0 top-1/2 -translate-y-1/2 -translate-x-1/2 w-10 h-10 rounded-full bg-white shadow-md border border-gray-100 text-gray-600 hover:text-primary z-10" aria-label="Trước"><i class="fa-solid fa-chevron-left"></i></button>' +
+                '<button type="button" class="ev-arrow ev-next hidden absolute right-0 top-1/2 -translate-y-1/2 translate-x-1/2 w-10 h-10 rounded-full bg-white shadow-md border border-gray-100 text-gray-600 hover:text-primary z-10" aria-label="Sau"><i class="fa-solid fa-chevron-right"></i></button>' +
+            '</div>' +
         '</section>';
     }
 
     function notice(en, vi) {
-        return '<p class="col-span-full text-gray-400 py-8" data-vi="' + escapeHtml(vi) + '">' + escapeHtml(en) + '</p>';
+        return '<p class="text-gray-400 py-8" data-vi="' + escapeHtml(vi) + '">' + escapeHtml(en) + '</p>';
     }
 
     async function buildPage() {
@@ -370,6 +379,76 @@
             if (!el.hasAttribute("data-en")) el.setAttribute("data-en", el.textContent);
         });
         setSiteLanguage(document.documentElement.getAttribute("lang") || "en");
+        initCarousels();
+    }
+
+    /* Each section's photos sit in one horizontal track that advances on its
+       own. It pauses while the visitor hovers, focuses or scrolls it, and it
+       never auto-advances for visitors who ask for reduced motion. */
+    const AUTOPLAY_MS = 4000;
+
+    function initCarousels() {
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        document.querySelectorAll(".ev-shell").forEach(function (shell) {
+            const track = shell.querySelector(".ev-track");
+            const prev  = shell.querySelector(".ev-prev");
+            const next  = shell.querySelector(".ev-next");
+            const card  = track.querySelector(".event-card");
+            if (!card) return;
+
+            function step() { return card.offsetWidth + 24; }          // 24px = gap-6
+            function overflows() { return track.scrollWidth - track.clientWidth > 8; }
+
+            function syncArrows() {
+                const show = overflows();
+                prev.classList.toggle("hidden", !show);
+                next.classList.toggle("hidden", !show);
+            }
+            syncArrows();
+            window.addEventListener("resize", syncArrows);
+
+            function go(dir) {
+                const max = track.scrollWidth - track.clientWidth;
+                let target = track.scrollLeft + dir * step();
+                if (target > max - 4) target = dir > 0 ? 0 : max;        // wrap around
+                if (target < 0) target = max;
+                track.scrollTo({ left: target, behavior: "smooth" });
+            }
+
+            prev.addEventListener("click", function () { go(-1); hold(); });
+            next.addEventListener("click", function () { go(1);  hold(); });
+
+            // Declared before the early return so the arrow handlers above can
+            // always call hold() safely, even when autoplay never starts.
+            let timer = null;
+            let resume = null;
+
+            if (reduced || !overflows()) return;
+            timer = setInterval(function () { go(1); }, AUTOPLAY_MS);
+
+            function pause() {
+                clearInterval(timer); timer = null;
+                clearTimeout(resume); resume = null;
+            }
+            function hold() {                                           // pause, then resume later
+                pause();
+                resume = setTimeout(start, AUTOPLAY_MS * 2);
+            }
+            function start() {
+                if (!timer && overflows()) timer = setInterval(function () { go(1); }, AUTOPLAY_MS);
+            }
+
+            shell.addEventListener("mouseenter", pause);
+            shell.addEventListener("mouseleave", start);
+            shell.addEventListener("focusin", pause);
+            shell.addEventListener("focusout", start);
+            track.addEventListener("touchstart", hold, { passive: true });
+            track.addEventListener("wheel", hold, { passive: true });
+            document.addEventListener("visibilitychange", function () {
+                if (document.hidden) pause(); else start();
+            });
+        });
     }
 
     function setSiteLanguage(lang) {
