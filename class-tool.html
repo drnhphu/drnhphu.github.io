@@ -87,7 +87,7 @@
     <section class="py-14 px-4 bg-white">
         <div class="max-w-2xl mx-auto">
             <form id="gate" class="p-6 md:p-8 rounded-xl border border-gray-200 bg-lightbg shadow-sm">
-                <h2 data-vi="Trang quản lý" class="text-xl font-serif font-bold text-dark mb-1">Management page</h2>
+                <h2 data-vi="Dashboard quản lý" class="text-xl font-serif font-bold text-dark mb-1">Management dashboard</h2>
                 <p data-vi="Nhập mật khẩu để mở. Nội dung trang được mã hóa và chỉ đọc được khi có mật khẩu." class="text-sm text-gray-500 mb-5">Enter the password to open it. The page content is encrypted and can be read only with the password.</p>
                 <label for="pw" data-vi="Mật khẩu" class="block text-sm font-semibold text-gray-700 mb-2">Password</label>
                 <div class="flex flex-col sm:flex-row gap-3">
@@ -99,7 +99,6 @@
                 <p id="gateMsg" class="text-sm mt-3 min-h-[1.25rem]" role="status" aria-live="polite"></p>
             </form>
             <p id="studentNote" data-vi="Học viên không cần trang này: hãy mở link hoặc quét mã QR giảng viên gửi trên lớp." class="text-sm text-gray-500 mt-6 text-center">Students do not need this page: open the link or scan the QR code your lecturer shares in class.</p>
-            <div id="hub" hidden></div>
         </div>
     </section>
 
@@ -110,17 +109,19 @@
         </div>
     </footer>
 
+    <link rel="stylesheet" href="class-tool/app.css">
     <script src="class-tool/config.js"></script>
     <script src="class-tool/vault.js"></script>
+    <script src="class-tool/qr.min.js"></script>
+    <script src="class-tool/app.js"></script>
     <script>
-    // Password gate: the console payload in class-tool/vault.js is AES-GCM encrypted with a key
-    // derived from the password (PBKDF2-SHA256). Nothing readable is stored in the page.
+    // Password gate: class-tool/vault.js is AES-GCM encrypted with a key derived from the password
+    // (PBKDF2-SHA256). The right password opens the dashboard (class-tool/app.js), which sends the
+    // same password to the Apps Script API for every read.
     (function () {
         var V = window.CLASS_TOOL_VAULT;
-        var BASE = 'https://drnhphu.github.io/class-tool/';
-        var EXEC = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/;
+        var KEY = 'ct-pw';
         var $ = function (id) { return document.getElementById(id); };
-        var opened = null;
 
         function vi() { return document.documentElement.lang === 'vi'; }
         function say(textVi, textEn, err) {
@@ -133,9 +134,6 @@
             for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
             return a;
         }
-        function esc(s) {
-            return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
-        }
         async function decrypt(pw) {
             var base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
             var key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: bytes(V.salt), iterations: V.iter, hash: 'SHA-256' },
@@ -143,106 +141,49 @@
             var plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(V.iv) }, key, bytes(V.data));
             return JSON.parse(new TextDecoder().decode(plain));
         }
-
-        var BTN = 'inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md font-medium transition text-sm';
-        var PRIMARY = BTN + ' bg-primary text-white hover:bg-blue-800 shadow-sm';
-        var GHOST = BTN + ' bg-white text-gray-700 border border-gray-300 hover:bg-gray-50';
-        function card(icon, title, body) {
-            return '<div class="p-6 rounded-xl border border-gray-200 bg-white shadow-sm">' +
-                '<h3 class="font-bold text-lg text-dark mb-3 flex items-center gap-2"><i class="fa-solid ' + icon + ' text-primary"></i> ' + title + '</h3>' + body + '</div>';
-        }
-        function linkRow(label, url) {
-            return '<div class="text-sm font-semibold text-gray-700 mb-1">' + label + '</div>' +
-                '<div class="flex flex-col sm:flex-row gap-2">' +
-                '<input readonly value="' + esc(url) + '" aria-label="' + esc(label) + '" class="flex-1 min-w-0 px-3 py-2 rounded-md border border-gray-300 bg-gray-50 text-sm">' +
-                '<button type="button" data-copy="' + esc(url) + '" class="' + GHOST + '"><i class="fa-regular fa-copy"></i> Sao chép</button>' +
-                '<a href="' + esc(url) + '" target="_blank" rel="noopener" class="' + GHOST + '"><i class="fa-solid fa-arrow-up-right-from-square"></i> Mở</a></div>';
-        }
-
-        function showHub(p) {
-            opened = p;
-            var execOk = EXEC.test(String(window.CLASS_TOOL_EXEC || '').trim());
-            var sheet = /^https:\/\/docs\.google\.com\/spreadsheets\//.test(p.sheetUrl || '') ? p.sheetUrl : '';
-            var built = String(p.built || '').split('-').reverse().join('/');
-            var html = '<div class="flex items-center justify-between gap-4 mb-6">' +
-                '<h2 class="text-xl md:text-2xl font-serif font-bold text-dark">Bảng quản lý Class Tool</h2>' +
-                '<button id="lockBtn" type="button" class="' + GHOST + ' shrink-0 whitespace-nowrap"><i class="fa-solid fa-lock"></i> Khóa lại</button></div>' +
-                '<div class="space-y-5">';
-            html += card('fa-table', 'Bảng tính', sheet
-                ? '<p class="text-gray-600 mb-4">Chia nhóm, khảo sát, thống kê và xóa dữ liệu đều làm trong menu Class Tool của bảng tính.</p>' +
-                  '<a class="' + PRIMARY + '" href="' + esc(sheet) + '" target="_blank" rel="noopener">Mở bảng tính <i class="fa-solid fa-arrow-up-right-from-square"></i></a>'
-                : '<p class="text-gray-600">Chưa gắn link bảng tính. Tạo Google Sheet theo hướng dẫn cài đặt ở thẻ cuối; khi có link, trang này sẽ có nút mở thẳng bảng tính.</p>' +
-                  '<p class="text-gray-600 mt-2">Chia nhóm, khảo sát, thống kê và xóa dữ liệu đều làm trong menu Class Tool của bảng tính.</p>');
-            html += card('fa-users', 'Link cho học viên', execOk
-                ? linkRow('Form hồ sơ chia nhóm', BASE) +
-                  '<p class="text-gray-600 mt-4">Mỗi đợt khảo sát có link dạng <code class="px-1 bg-gray-100 rounded">' + BASE + '?ks=MÃ</code>. Link và mã QR từng đợt lấy trong hộp thoại Khảo sát của bảng tính.</p>' +
-                  '<p class="text-gray-600 mt-2">Trong bảng tính, đặt link gốc của form là <code class="px-1 bg-gray-100 rounded">' + BASE + '</code> để link và mã QR dùng địa chỉ website.</p>'
-                : '<p class="text-gray-600 mb-4">Form học viên chưa kết nối. Sau Bước 4 của hướng dẫn (triển khai ứng dụng web), mở tệp config.js trên GitHub, dán link kết thúc bằng /exec vào giữa hai dấu nháy, rồi bấm Commit changes.</p>' +
-                  '<a class="' + GHOST + '" href="https://github.com/drnhphu/drnhphu.github.io/edit/main/class-tool/config.js" target="_blank" rel="noopener"><i class="fa-brands fa-github"></i> Sửa config.js</a>');
-            html += card('fa-screwdriver-wrench', 'Cài đặt và cập nhật',
-                '<p class="text-gray-600 mb-4">Gói mã gồm 6 tệp cho Apps Script' + (built ? ', bản ngày ' + esc(built) : '') + '.</p>' +
-                '<div class="flex flex-wrap gap-3">' +
-                '<button id="zipBtn" type="button" class="' + PRIMARY + '"><i class="fa-solid fa-download"></i> Tải mã nguồn (.zip)</button>' +
-                '<a class="' + GHOST + '" href="' + esc(p.guideUrl) + '" target="_blank" rel="noopener"><i class="fa-solid fa-book"></i> Hướng dẫn cài đặt</a></div>' +
-                '<p class="text-xs text-gray-500 mt-3">Hướng dẫn mở trên Claude, cần đăng nhập tài khoản Claude của tôi.</p>');
-            html += '</div>';
-            var hub = $('hub');
-            hub.innerHTML = html;
-            hub.hidden = false;
-            $('gate').hidden = true;
-            $('studentNote').hidden = true;
-            $('lockBtn').addEventListener('click', lock);
-            $('zipBtn').addEventListener('click', function () {
-                var a = document.createElement('a');
-                a.href = URL.createObjectURL(new Blob([bytes(opened.zip)], { type: 'application/zip' }));
-                a.download = opened.zipName || 'class-tool-code.zip';
-                document.body.appendChild(a); a.click(); a.remove();
-                setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+        function open(pw, payload) {
+            // Kept for this tab only, so a reload during class does not ask again.
+            try { sessionStorage.setItem(KEY, pw); } catch (e) { /* private mode */ }
+            window.ClassToolApp.start({
+                pw: pw, exec: window.CLASS_TOOL_EXEC, vault: payload,
+                onLock: function () {
+                    try { sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ }
+                    say('', '');
+                    $('pw').focus();
+                }
             });
-            hub.querySelectorAll('[data-copy]').forEach(function (b) {
-                b.addEventListener('click', function () {
-                    var done = function () { b.innerHTML = '<i class="fa-solid fa-check"></i> Đã chép'; setTimeout(function () { b.innerHTML = '<i class="fa-regular fa-copy"></i> Sao chép'; }, 1500); };
-                    if (navigator.clipboard) navigator.clipboard.writeText(b.getAttribute('data-copy')).then(done, function () {});
-                });
-            });
-            window.scrollTo({ top: hub.getBoundingClientRect().top + window.scrollY - 100, behavior: 'smooth' });
         }
-
-        function lock() {
-            opened = null;
-            var hub = $('hub');
-            hub.innerHTML = ''; hub.hidden = true;
-            $('gate').hidden = false; $('studentNote').hidden = false;
-            say('', '');
-            $('pw').focus();
-        }
-
-        $('gate').addEventListener('submit', async function (e) {
-            e.preventDefault();
-            var pw = $('pw').value;
-            if (!pw) return;
+        async function unlock(pw, quiet) {
             if (!V || !window.crypto || !crypto.subtle) {
                 say('Trình duyệt này không mở được trang. Hãy dùng Chrome, Edge, Safari hoặc Firefox bản mới.',
                     'This browser cannot open the page. Use a recent Chrome, Edge, Safari or Firefox.', true);
                 return;
             }
             $('unlock').disabled = true;
-            say('Đang mở…', 'Opening…');
+            if (!quiet) say('Đang mở…', 'Opening…');
             try {
-                var p = await decrypt(pw);
+                var payload = await decrypt(pw);
                 $('pw').value = '';
                 say('', '');
-                showHub(p);
+                open(pw, payload);
             } catch (err) {
-                say('Mật khẩu chưa đúng.', 'Wrong password.', true);
-                $('pw').select();
+                try { sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ }
+                if (!quiet) { say('Mật khẩu chưa đúng.', 'Wrong password.', true); $('pw').select(); }
             } finally {
                 $('unlock').disabled = false;
             }
+        }
+
+        $('gate').addEventListener('submit', function (e) {
+            e.preventDefault();
+            var pw = $('pw').value;
+            if (pw) unlock(pw, false);
         });
+        var saved = null;
+        try { saved = sessionStorage.getItem(KEY); } catch (e) { /* ignore */ }
+        if (saved) unlock(saved, true);
     })();
     </script>
-
     <script>
         // Cache original English content before any toggle, so EN can be restored exactly.
         document.querySelectorAll('[data-vi]').forEach(function(el) { el.setAttribute('data-en', el.textContent); });
