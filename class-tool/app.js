@@ -294,7 +294,7 @@
         ol.appendChild(el('li', null, 'Quay lại đây, bấm Tải lại.'));
         p.appendChild(ol);
         if (err.code === 'NET' && EXEC_RE.test(A.exec)) {
-            p.appendChild(el('div', { class: 'ct-note', style: 'margin-top:10px' }, 'Kiểm tra nhanh: bấm "Thử mở link /exec". Thấy form hồ sơ chia nhóm là bản triển khai chạy; khi đó cập nhật Phiên bản mới có Api.gs rồi bấm Tải lại. Thấy trang lỗi Google Drive là link không còn hoạt động; lấy link mới ở Triển khai > Quản lý các lần triển khai rồi sửa config.js.'));
+            p.appendChild(el('div', { class: 'ct-note', style: 'margin-top:10px' }, 'Kiểm tra nhanh: bấm "Thử mở link /exec". Thấy form hồ sơ chia nhóm là bản triển khai chạy; khi đó cập nhật Phiên bản mới có Api.gs rồi bấm Tải lại. Thấy trang lỗi Google Drive: trong Apps Script mở Triển khai > Quản lý các lần triển khai, kiểm tra link ứng dụng web trùng link trong config.js, mục Thực thi với tư cách là Tôi, mục Người có quyền truy cập là Bất kỳ ai (không phải Bất kỳ ai có tài khoản Google, không phải chỉ người trong tổ chức). Sửa xong, thử lại link trong cửa sổ ẩn danh.'));
         }
         var row = el('div', { class: 'ct-toolbar', style: 'margin-top:12px' });
         var edit = el('a', { class: 'ct-btn', href: 'https://github.com/drnhphu/drnhphu.github.io/edit/main/class-tool/config.js', target: '_blank', rel: 'noopener' });
