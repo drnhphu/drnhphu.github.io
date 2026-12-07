@@ -110,7 +110,8 @@
     </footer>
 
     <link rel="stylesheet" href="class-tool/app.css">
-    <script src="class-tool/config.js"></script>
+    <!-- config.js is read fresh each visit, so a new /exec link works at once -->
+    <script>document.write('<script src="class-tool/config.js?t=' + Date.now() + '"><\/script>');</script>
     <script src="class-tool/vault.js"></script>
     <script src="class-tool/qr.min.js"></script>
     <script src="class-tool/app.js"></script>

@@ -14,7 +14,8 @@
         .foot { text-align: center; font-size: 12px; color: #8a93a3; padding: 14px 0 22px; }
         .foot a { color: inherit; }
     </style>
-    <script src="config.js"></script>
+    <!-- config.js is read fresh each visit, so a new /exec link works at once -->
+    <script>document.write('<script src="config.js?t=' + Date.now() + '"><\/script>');</script>
 </head>
 <body>
     <div id="host"></div>

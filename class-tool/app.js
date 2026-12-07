@@ -102,8 +102,8 @@
             '  <div class="ct-brand"><b>Class Tool</b><span id="ct-sheet">Đang kết nối…</span></div>' +
             '  <nav class="ct-nav" aria-label="Điều hướng">' +
             '    <button type="button" class="ct-item" data-go="#/"><i class="fa-solid fa-gauge" aria-hidden="true"></i><span class="ct-name">Tổng quan</span></button>' +
-            '    <div class="ct-sec">Lớp học</div><div id="ct-nav-classes"></div>' +
-            '    <div class="ct-sec">Khảo sát</div><div id="ct-nav-surveys"></div>' +
+            '    <div class="ct-sec">Lớp học</div><div id="ct-nav-classes"><div class="ct-empty-nav">Đang tải danh sách lớp…</div></div>' +
+            '    <div class="ct-sec">Khảo sát</div><div id="ct-nav-surveys"><div class="ct-empty-nav">Đang tải danh sách khảo sát…</div></div>' +
             '    <div class="ct-sec">Hệ thống</div>' +
             '    <button type="button" class="ct-item" data-go="#/settings"><i class="fa-solid fa-gear" aria-hidden="true"></i><span class="ct-name">Cài đặt và kết nối</span></button>' +
             '  </nav>' +
@@ -111,7 +111,7 @@
             '</aside>' +
             '<div class="ct-main">' +
             '  <header class="ct-top">' +
-            '    <button type="button" class="ct-btn ct-menu" id="ct-menu" aria-label="Mở danh mục"><i class="fa-solid fa-bars" aria-hidden="true"></i></button>' +
+            '    <button type="button" class="ct-btn ct-menu" id="ct-menu" aria-label="Mở danh mục lớp và khảo sát"><i class="fa-solid fa-bars" aria-hidden="true"></i> Danh mục</button>' +
             '    <div style="min-width:0"><h1 id="ct-title">Tổng quan</h1><div class="ct-sub" id="ct-subtitle"></div></div>' +
             '    <div class="ct-actions">' +
             '      <button type="button" class="ct-btn ct-hide-present" id="ct-auto" title="Tự tải lại dữ liệu mỗi 30 giây"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Tự cập nhật</button>' +
@@ -228,7 +228,14 @@
             renderNav();
             return ov;
         }, function (e) {
-            if (A.root) $('#ct-sheet').textContent = 'Chưa kết nối dữ liệu';
+            if (A.root) {
+                $('#ct-sheet').textContent = 'Chưa kết nối dữ liệu';
+                if (!A.ov) {
+                    var why = 'Chưa đọc được dữ liệu từ bảng tính. Xem hướng dẫn kết nối ở màn hình chính.';
+                    $('#ct-nav-classes').replaceChildren(el('div', { class: 'ct-empty-nav' }, why));
+                    $('#ct-nav-surveys').replaceChildren(el('div', { class: 'ct-empty-nav' }, 'Danh sách hiện sau khi kết nối được.'));
+                }
+            }
             if (silent && A.ov) return A.ov;
             throw e;
         });
@@ -277,7 +284,8 @@
         var msg = { NO_EXEC: 'Trang chưa biết link ứng dụng web của Class Tool.',
                     NO_PASSWORD: 'Bảng tính chưa bật dashboard web.',
                     BAD_PASSWORD: 'Mật khẩu dashboard trong bảng tính khác mật khẩu vừa nhập ở trang này.',
-                    LOCKED: err.message, NET: err.message }[err.code] || err.message;
+                    LOCKED: err.message,
+                    NET: 'Không gọi được ứng dụng web Class Tool. Thường do một trong ba lý do: link /exec trong config.js không còn hoạt động (bản triển khai bị lưu trữ, hoặc đã tạo bản triển khai mới); bản triển khai chưa có tệp Api.gs; quyền truy cập chưa là Bất kỳ ai.' }[err.code] || err.message;
         p.appendChild(el('div', { class: err.code === 'LOCKED' ? 'ct-warnbox' : 'ct-errbox' }, msg));
         var ol = el('ol', { class: 'ct-steps' });
         ol.appendChild(el('li', { html: 'Tạo Google Sheet và triển khai ứng dụng web theo hướng dẫn cài đặt (Bước 1 đến 4). Lần triển khai mới nhất phải có tệp <code>Api.gs</code>.' }));
@@ -285,10 +293,18 @@
         ol.appendChild(el('li', { html: 'Trong bảng tính, mở menu <b>Class Tool &gt; Mật khẩu dashboard web</b> và đặt mật khẩu trùng mật khẩu trang này.' }));
         ol.appendChild(el('li', null, 'Quay lại đây, bấm Tải lại.'));
         p.appendChild(ol);
+        if (err.code === 'NET' && EXEC_RE.test(A.exec)) {
+            p.appendChild(el('div', { class: 'ct-note', style: 'margin-top:10px' }, 'Kiểm tra nhanh: bấm "Thử mở link /exec". Thấy form hồ sơ chia nhóm là bản triển khai chạy; khi đó cập nhật Phiên bản mới có Api.gs rồi bấm Tải lại. Thấy trang lỗi Google Drive là link không còn hoạt động; lấy link mới ở Triển khai > Quản lý các lần triển khai rồi sửa config.js.'));
+        }
         var row = el('div', { class: 'ct-toolbar', style: 'margin-top:12px' });
         var edit = el('a', { class: 'ct-btn', href: 'https://github.com/drnhphu/drnhphu.github.io/edit/main/class-tool/config.js', target: '_blank', rel: 'noopener' });
         edit.appendChild(el('i', { class: 'fa-brands fa-github', 'aria-hidden': 'true' })); edit.appendChild(document.createTextNode('Sửa config.js'));
         row.appendChild(edit);
+        if (EXEC_RE.test(A.exec)) {
+            var test = el('a', { class: 'ct-btn', href: A.exec, target: '_blank', rel: 'noopener' });
+            test.appendChild(icon('fa-arrow-up-right-from-square')); test.appendChild(document.createTextNode('Thử mở link /exec'));
+            row.appendChild(test);
+        }
         if (A.vault && A.vault.guideUrl) {
             var g = el('a', { class: 'ct-btn', href: A.vault.guideUrl, target: '_blank', rel: 'noopener' });
             g.appendChild(icon('fa-book')); g.appendChild(document.createTextNode('Hướng dẫn cài đặt')); row.appendChild(g);

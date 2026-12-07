@@ -137,7 +137,9 @@
 .ct-qrfull .ct-actions { position: absolute; top: 14px; right: 16px; }
 
 /* Setup and settings */
-.ct-steps { margin: 8px 0 0; padding-left: 20px; }
+.ct-steps { margin: 8px 0 0; padding-left: 22px; }
+.ct ol.ct-steps { list-style: decimal; }
+.ct ul.ct-steps { list-style: disc; }
 .ct-steps li { margin: 6px 0; }
 .ct code { background: var(--track); border-radius: 4px; padding: 0 4px; font-size: 13px; }
 .ct-kv { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; }
