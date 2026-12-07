@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Class Tool | Dr. Hoang-Phu Nguyen</title>
+    <meta name="description" content="Class Tool: a private Google Sheets tool for forming class groups and running surveys with a statistics dashboard. The management page needs a password.">
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Font Awesome -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Merriweather:ital,wght@0,300;0,400;0,700;1,300&display=swap" rel="stylesheet">
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        serif: ['Merriweather', 'serif'],
+                    },
+                    colors: {
+                        primary: '#1e3a8a',
+                        secondary: '#3b82f6',
+                        dark: '#111827',
+                        lightbg: '#f8fafc'
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        html { scroll-behavior: smooth; }
+        .hero-bg {
+            background-color: #f8fafc;
+            background-image: radial-gradient(#e2e8f0 1px, transparent 1px);
+            background-size: 20px 20px;
+        }
+        .lang-btn.active { background: #1e3a8a; color: #fff; }
+        .lang-btn:not(.active) { color: #6b7280; }
+        .lang-btn { transition: all .15s ease; }
+    </style>
+</head>
+<body class="bg-white text-gray-800 antialiased selection:bg-primary selection:text-white">
+
+    <!-- Navigation -->
+    <nav class="fixed w-full bg-white/95 backdrop-blur-sm z-50 border-b border-gray-100 transition-all duration-300 shadow-sm">
+        <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
+            <div class="flex justify-between items-center h-20">
+                <div class="flex items-center">
+                    <a href="index.html" class="font-serif font-bold text-xl text-primary tracking-tight">Dr. Hoang-Phu Nguyen</a>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div class="hidden md:flex items-center space-x-4">
+                        <a href="index.html#about" data-vi="Giới thiệu" class="text-gray-600 hover:text-primary text-sm font-medium transition">About</a>
+                        <a href="index.html#experience" data-vi="Kinh nghiệm" class="text-gray-600 hover:text-primary text-sm font-medium transition">Experience</a>
+                        <a href="index.html#publications" data-vi="Công bố" class="text-gray-600 hover:text-primary text-sm font-medium transition">Publications</a>
+                        <a href="materials.html" data-vi="Tài liệu" class="text-gray-600 hover:text-primary text-sm font-medium transition">Materials</a>
+                        <a href="index.html#free-tools" data-vi="Công cụ miễn phí" class="text-primary text-sm font-medium transition border-b-2 border-primary pb-1">Free Tools</a>
+                        <a href="events.html" data-vi="Sự kiện &amp; Giải thưởng" class="text-gray-600 hover:text-primary text-sm font-medium transition">Events &amp; Awards</a>
+                        <a href="blog.html" class="text-gray-600 hover:text-primary text-sm font-medium transition">Blog</a>
+                        <a href="index.html#contact" data-vi="Liên hệ" class="px-5 py-2 rounded-md bg-primary text-white text-sm font-medium hover:bg-blue-800 transition shadow-sm">Contact</a>
+                    </div>
+                    <div class="flex items-center gap-0.5 border border-gray-200 rounded-full p-1 bg-gray-50 shrink-0">
+                        <button id="btn-lang-vi" onclick="setSiteLanguage('vi')" class="lang-btn px-3 py-1 rounded-full text-xs font-bold">VI</button>
+                        <button id="btn-lang-en" onclick="setSiteLanguage('en')" class="lang-btn active px-3 py-1 rounded-full text-xs font-bold">EN</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Hero -->
+    <header class="hero-bg pt-32 pb-12 md:pt-40 md:pb-16 px-4 border-b border-gray-100">
+        <div class="max-w-3xl mx-auto text-center">
+            <div class="inline-flex items-center gap-2 px-3 py-1 bg-blue-100 text-primary rounded-full text-xs font-bold uppercase tracking-widest mb-4">
+                <i class="fa-solid fa-lock"></i> <span data-vi="Công cụ riêng · cần mật khẩu">Private tool · password required</span>
+            </div>
+            <h1 class="text-4xl md:text-5xl font-serif font-bold text-dark mb-5 leading-tight">Class Tool</h1>
+            <p data-vi="Công cụ lớp học riêng của tôi trên Google Sheets: chia nhóm theo hồ sơ học viên, chạy khảo sát kiểu Google Forms có dashboard thống kê, và quản lý dữ liệu của từng lớp. Công cụ chỉ dùng cho các lớp tôi giảng dạy." class="text-lg text-gray-600 max-w-2xl mx-auto font-light leading-relaxed">
+                My own classroom tool on Google Sheets: it forms groups from learner profiles, runs Google-Forms-style surveys with a statistics dashboard, and manages each class's data. It is used only in the classes I teach.
+            </p>
+        </div>
+    </header>
+
+    <!-- Password gate and management page -->
+    <section class="py-14 px-4 bg-white">
+        <div class="max-w-2xl mx-auto">
+            <form id="gate" class="p-6 md:p-8 rounded-xl border border-gray-200 bg-lightbg shadow-sm">
+                <h2 data-vi="Trang quản lý" class="text-xl font-serif font-bold text-dark mb-1">Management page</h2>
+                <p data-vi="Nhập mật khẩu để mở. Nội dung trang được mã hóa và chỉ đọc được khi có mật khẩu." class="text-sm text-gray-500 mb-5">Enter the password to open it. The page content is encrypted and can be read only with the password.</p>
+                <label for="pw" data-vi="Mật khẩu" class="block text-sm font-semibold text-gray-700 mb-2">Password</label>
+                <div class="flex flex-col sm:flex-row gap-3">
+                    <input id="pw" type="password" autocomplete="current-password" required class="flex-1 px-4 py-3 rounded-md border border-gray-300 bg-white focus:outline-none focus:ring-2 focus:ring-secondary">
+                    <button id="unlock" type="submit" class="px-8 py-3 bg-primary text-white rounded-md font-medium hover:bg-blue-800 transition shadow-md flex items-center justify-center gap-2">
+                        <i class="fa-solid fa-lock-open text-sm"></i> <span data-vi="Mở khóa">Unlock</span>
+                    </button>
+                </div>
+                <p id="gateMsg" class="text-sm mt-3 min-h-[1.25rem]" role="status" aria-live="polite"></p>
+            </form>
+            <p id="studentNote" data-vi="Học viên không cần trang này: hãy mở link hoặc quét mã QR giảng viên gửi trên lớp." class="text-sm text-gray-500 mt-6 text-center">Students do not need this page: open the link or scan the QR code your lecturer shares in class.</p>
+            <div id="hub" hidden></div>
+        </div>
+    </section>
+
+    <footer class="bg-dark text-white py-8 px-4">
+        <div class="max-w-6xl mx-auto flex flex-col md:flex-row justify-between items-center text-gray-500 text-sm gap-2">
+            <p>&copy; 2026 Dr. Hoang-Phu Nguyen. All rights reserved.</p>
+            <a href="index.html" data-vi="← Quay lại trang chủ" class="hover:text-white transition">← Back to home</a>
+        </div>
+    </footer>
+
+    <script src="class-tool/config.js"></script>
+    <script src="class-tool/vault.js"></script>
+    <script>
+    // Password gate: the console payload in class-tool/vault.js is AES-GCM encrypted with a key
+    // derived from the password (PBKDF2-SHA256). Nothing readable is stored in the page.
+    (function () {
+        var V = window.CLASS_TOOL_VAULT;
+        var BASE = 'https://drnhphu.github.io/class-tool/';
+        var EXEC = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/;
+        var $ = function (id) { return document.getElementById(id); };
+        var opened = null;
+
+        function vi() { return document.documentElement.lang === 'vi'; }
+        function say(textVi, textEn, err) {
+            var m = $('gateMsg');
+            m.textContent = vi() ? textVi : textEn;
+            m.className = 'text-sm mt-3 min-h-[1.25rem] ' + (err ? 'text-red-600' : 'text-gray-500');
+        }
+        function bytes(b64) {
+            var s = atob(b64), a = new Uint8Array(s.length);
+            for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
+            return a;
+        }
+        function esc(s) {
+            return String(s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; });
+        }
+        async function decrypt(pw) {
+            var base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
+            var key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: bytes(V.salt), iterations: V.iter, hash: 'SHA-256' },
+                base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
+            var plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(V.iv) }, key, bytes(V.data));
+            return JSON.parse(new TextDecoder().decode(plain));
+        }
+
+        var BTN = 'inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-md font-medium transition text-sm';
+        var PRIMARY = BTN + ' bg-primary text-white hover:bg-blue-800 shadow-sm';
+        var GHOST = BTN + ' bg-white text-gray-700 border border-gray-300 hover:bg-gray-50';
+        function card(icon, title, body) {
+            return '<div class="p-6 rounded-xl border border-gray-200 bg-white shadow-sm">' +
+                '<h3 class="font-bold text-lg text-dark mb-3 flex items-center gap-2"><i class="fa-solid ' + icon + ' text-primary"></i> ' + title + '</h3>' + body + '</div>';
+        }
+        function linkRow(label, url) {
+            return '<div class="text-sm font-semibold text-gray-700 mb-1">' + label + '</div>' +
+                '<div class="flex flex-col sm:flex-row gap-2">' +
+                '<input readonly value="' + esc(url) + '" aria-label="' + esc(label) + '" class="flex-1 min-w-0 px-3 py-2 rounded-md border border-gray-300 bg-gray-50 text-sm">' +
+                '<button type="button" data-copy="' + esc(url) + '" class="' + GHOST + '"><i class="fa-regular fa-copy"></i> Sao chép</button>' +
+                '<a href="' + esc(url) + '" target="_blank" rel="noopener" class="' + GHOST + '"><i class="fa-solid fa-arrow-up-right-from-square"></i> Mở</a></div>';
+        }
+
+        function showHub(p) {
+            opened = p;
+            var execOk = EXEC.test(String(window.CLASS_TOOL_EXEC || '').trim());
+            var sheet = /^https:\/\/docs\.google\.com\/spreadsheets\//.test(p.sheetUrl || '') ? p.sheetUrl : '';
+            var built = String(p.built || '').split('-').reverse().join('/');
+            var html = '<div class="flex items-center justify-between gap-4 mb-6">' +
+                '<h2 class="text-xl md:text-2xl font-serif font-bold text-dark">Bảng quản lý Class Tool</h2>' +
+                '<button id="lockBtn" type="button" class="' + GHOST + ' shrink-0 whitespace-nowrap"><i class="fa-solid fa-lock"></i> Khóa lại</button></div>' +
+                '<div class="space-y-5">';
+            html += card('fa-table', 'Bảng tính', sheet
+                ? '<p class="text-gray-600 mb-4">Chia nhóm, khảo sát, thống kê và xóa dữ liệu đều làm trong menu Class Tool của bảng tính.</p>' +
+                  '<a class="' + PRIMARY + '" href="' + esc(sheet) + '" target="_blank" rel="noopener">Mở bảng tính <i class="fa-solid fa-arrow-up-right-from-square"></i></a>'
+                : '<p class="text-gray-600">Chưa gắn link bảng tính. Tạo Google Sheet theo hướng dẫn cài đặt ở thẻ cuối; khi có link, trang này sẽ có nút mở thẳng bảng tính.</p>' +
+                  '<p class="text-gray-600 mt-2">Chia nhóm, khảo sát, thống kê và xóa dữ liệu đều làm trong menu Class Tool của bảng tính.</p>');
+            html += card('fa-users', 'Link cho học viên', execOk
+                ? linkRow('Form hồ sơ chia nhóm', BASE) +
+                  '<p class="text-gray-600 mt-4">Mỗi đợt khảo sát có link dạng <code class="px-1 bg-gray-100 rounded">' + BASE + '?ks=MÃ</code>. Link và mã QR từng đợt lấy trong hộp thoại Khảo sát của bảng tính.</p>' +
+                  '<p class="text-gray-600 mt-2">Trong bảng tính, đặt link gốc của form là <code class="px-1 bg-gray-100 rounded">' + BASE + '</code> để link và mã QR dùng địa chỉ website.</p>'
+                : '<p class="text-gray-600 mb-4">Form học viên chưa kết nối. Sau Bước 4 của hướng dẫn (triển khai ứng dụng web), mở tệp config.js trên GitHub, dán link kết thúc bằng /exec vào giữa hai dấu nháy, rồi bấm Commit changes.</p>' +
+                  '<a class="' + GHOST + '" href="https://github.com/drnhphu/drnhphu.github.io/edit/main/class-tool/config.js" target="_blank" rel="noopener"><i class="fa-brands fa-github"></i> Sửa config.js</a>');
+            html += card('fa-screwdriver-wrench', 'Cài đặt và cập nhật',
+                '<p class="text-gray-600 mb-4">Gói mã gồm 6 tệp cho Apps Script' + (built ? ', bản ngày ' + esc(built) : '') + '.</p>' +
+                '<div class="flex flex-wrap gap-3">' +
+                '<button id="zipBtn" type="button" class="' + PRIMARY + '"><i class="fa-solid fa-download"></i> Tải mã nguồn (.zip)</button>' +
+                '<a class="' + GHOST + '" href="' + esc(p.guideUrl) + '" target="_blank" rel="noopener"><i class="fa-solid fa-book"></i> Hướng dẫn cài đặt</a></div>' +
+                '<p class="text-xs text-gray-500 mt-3">Hướng dẫn mở trên Claude, cần đăng nhập tài khoản Claude của tôi.</p>');
+            html += '</div>';
+            var hub = $('hub');
+            hub.innerHTML = html;
+            hub.hidden = false;
+            $('gate').hidden = true;
+            $('studentNote').hidden = true;
+            $('lockBtn').addEventListener('click', lock);
+            $('zipBtn').addEventListener('click', function () {
+                var a = document.createElement('a');
+                a.href = URL.createObjectURL(new Blob([bytes(opened.zip)], { type: 'application/zip' }));
+                a.download = opened.zipName || 'class-tool-code.zip';
+                document.body.appendChild(a); a.click(); a.remove();
+                setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
+            });
+            hub.querySelectorAll('[data-copy]').forEach(function (b) {
+                b.addEventListener('click', function () {
+                    var done = function () { b.innerHTML = '<i class="fa-solid fa-check"></i> Đã chép'; setTimeout(function () { b.innerHTML = '<i class="fa-regular fa-copy"></i> Sao chép'; }, 1500); };
+                    if (navigator.clipboard) navigator.clipboard.writeText(b.getAttribute('data-copy')).then(done, function () {});
+                });
+            });
+            window.scrollTo({ top: hub.getBoundingClientRect().top + window.scrollY - 100, behavior: 'smooth' });
+        }
+
+        function lock() {
+            opened = null;
+            var hub = $('hub');
+            hub.innerHTML = ''; hub.hidden = true;
+            $('gate').hidden = false; $('studentNote').hidden = false;
+            say('', '');
+            $('pw').focus();
+        }
+
+        $('gate').addEventListener('submit', async function (e) {
+            e.preventDefault();
+            var pw = $('pw').value;
+            if (!pw) return;
+            if (!V || !window.crypto || !crypto.subtle) {
+                say('Trình duyệt này không mở được trang. Hãy dùng Chrome, Edge, Safari hoặc Firefox bản mới.',
+                    'This browser cannot open the page. Use a recent Chrome, Edge, Safari or Firefox.', true);
+                return;
+            }
+            $('unlock').disabled = true;
+            say('Đang mở…', 'Opening…');
+            try {
+                var p = await decrypt(pw);
+                $('pw').value = '';
+                say('', '');
+                showHub(p);
+            } catch (err) {
+                say('Mật khẩu chưa đúng.', 'Wrong password.', true);
+                $('pw').select();
+            } finally {
+                $('unlock').disabled = false;
+            }
+        });
+    })();
+    </script>
+
+    <script>
+        // Cache original English content before any toggle, so EN can be restored exactly.
+        document.querySelectorAll('[data-vi]').forEach(function(el) { el.setAttribute('data-en', el.textContent); });
+        document.querySelectorAll('[data-vi-html]').forEach(function(el) { el.setAttribute('data-en-html', el.innerHTML); });
+
+        function setSiteLanguage(lang) {
+            document.documentElement.setAttribute('lang', lang);
+            document.getElementById('btn-lang-vi').classList.toggle('active', lang === 'vi');
+            document.getElementById('btn-lang-en').classList.toggle('active', lang === 'en');
+
+            document.querySelectorAll('[data-vi]').forEach(function(el) {
+                el.textContent = lang === 'vi' ? el.getAttribute('data-vi') : el.getAttribute('data-en');
+            });
+            document.querySelectorAll('[data-vi-html]').forEach(function(el) {
+                el.innerHTML = lang === 'vi' ? el.getAttribute('data-vi-html') : el.getAttribute('data-en-html');
+            });
+        }
+    </script>
+
+<!-- Mobile navigation: builds a menu from the existing desktop links, so every
+     page keeps one source of truth for its nav and nothing needs duplicating.
+     Link ids are dropped on the copies and the labels are refreshed from the
+     desktop links each time the menu opens, which keeps both bilingual
+     mechanisms on this site working (data-vi attributes and id dictionaries). -->
+<script>
+(function () {
+    const nav = document.querySelector("nav");
+    if (!nav || nav.querySelector("[data-mobile-nav]")) return;
+
+    const desktop = nav.querySelector(".hidden.md\\:flex");
+    if (!desktop) return;
+    const links = Array.prototype.slice.call(desktop.querySelectorAll("a"));
+    if (!links.length) return;
+
+    const panel = document.createElement("div");
+    panel.setAttribute("data-mobile-nav", "");
+    panel.className = "hidden md:hidden border-t border-gray-100 bg-white shadow-lg";
+    const list = document.createElement("div");
+    list.className = "max-w-6xl mx-auto px-4 py-3 flex flex-col";
+    panel.appendChild(list);
+
+    const copies = links.map(function (a) {
+        const c = a.cloneNode(true);
+        c.removeAttribute("id");
+        c.className = "py-3 border-b border-gray-50 last:border-0 text-gray-700 hover:text-primary text-base font-medium";
+        c.addEventListener("click", function () { close(); });
+        list.appendChild(c);
+        return c;
+    });
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "md:hidden w-10 h-10 shrink-0 rounded-md border border-gray-200 text-gray-600 hover:text-primary flex items-center justify-center";
+    btn.setAttribute("aria-label", "Menu");
+    btn.setAttribute("aria-expanded", "false");
+    btn.innerHTML = '<i class="fa-solid fa-bars"></i>';
+
+    const host = desktop.parentElement;
+    const langToggle = host.querySelector(".lang-btn") ? host.querySelector(".lang-btn").parentElement : null;
+    if (langToggle && langToggle.parentElement === host) host.insertBefore(btn, langToggle);
+    else host.appendChild(btn);
+
+    nav.appendChild(panel);
+
+    function sync() {
+        links.forEach(function (a, i) { copies[i].textContent = a.textContent; });
+    }
+    function open()  { sync(); panel.classList.remove("hidden"); btn.setAttribute("aria-expanded", "true");  btn.innerHTML = '<i class="fa-solid fa-xmark"></i>'; }
+    function close() { panel.classList.add("hidden");            btn.setAttribute("aria-expanded", "false"); btn.innerHTML = '<i class="fa-solid fa-bars"></i>'; }
+
+    btn.addEventListener("click", function () {
+        panel.classList.contains("hidden") ? open() : close();
+    });
+    document.addEventListener("keydown", function (e) { if (e.key === "Escape") close(); });
+    window.addEventListener("resize", function () { if (window.innerWidth >= 768) close(); });
+})();
+</script>
+</body>
+</html>

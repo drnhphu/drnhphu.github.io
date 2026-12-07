@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Class Tool · TS. Nguyễn Hoàng Phú</title>
+    <meta name="robots" content="noindex">
+    <style>
+        html, body { margin: 0; background: #f4f6f9; color: #1d2330; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+        #form { display: block; width: 100%; height: 100vh; border: 0; }
+        .msg { max-width: 520px; margin: 15vh auto 0; padding: 24px 22px; background: #fff; border: 1px solid #dde2ea; border-radius: 12px; text-align: center; line-height: 1.5; }
+        .msg h1 { font-size: 18px; margin: 0 0 8px; }
+        .msg p { margin: 0 0 4px; color: #5b6475; }
+        .foot { text-align: center; font-size: 12px; color: #8a93a3; padding: 14px 0 22px; }
+        .foot a { color: inherit; }
+    </style>
+    <script src="config.js"></script>
+</head>
+<body>
+    <div id="host"></div>
+    <div class="foot">Class Tool · <a href="../index.html">TS. Nguyễn Hoàng Phú</a></div>
+    <script>
+    // Learner page: shows the Class Tool form from the Apps Script web app set in config.js.
+    // No ?ks= opens the group profile form; ?ks=CODE opens that survey.
+    (function () {
+        var EXEC = /^https:\/\/script\.google\.com\/macros\/s\/[A-Za-z0-9_-]+\/exec$/;
+        var exec = String(window.CLASS_TOOL_EXEC || '').trim();
+        var host = document.getElementById('host');
+        var ks = (new URLSearchParams(location.search).get('ks') || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 12);
+
+        if (!EXEC.test(exec)) {
+            host.innerHTML = '<div class="msg"><h1>Form chưa mở / The form is not open yet</h1>' +
+                '<p>Vui lòng hỏi lại giảng viên.</p><p>Please check with your lecturer.</p></div>';
+            return;
+        }
+
+        var frame = document.createElement('iframe');
+        frame.id = 'form';
+        frame.title = ks ? 'Khảo sát / Survey' : 'Thông tin chia nhóm / Group profile';
+        frame.src = exec + (ks ? '?ks=' + encodeURIComponent(ks) : '');
+        host.appendChild(frame);
+
+        // The form posts {classTool: 'height' | 'scroll'} from inside the Apps Script frames.
+        function fromForm(src) {
+            try { return src === frame.contentWindow || (src && src.parent === frame.contentWindow); } catch (e) { return false; }
+        }
+        window.addEventListener('message', function (e) {
+            var d = e.data;
+            if (!d || typeof d !== 'object' || !d.classTool || !fromForm(e.source)) return;
+            if (d.classTool === 'height') {
+                var h = Number(d.h);
+                // Extra room for the notice bar Google shows above Apps Script web apps.
+                if (h > 0) frame.style.height = Math.min(Math.max(h + 60, 320), 30000) + 'px';
+            } else if (d.classTool === 'scroll') {
+                var y = Math.max(0, Number(d.y) || 0);
+                window.scrollTo({ top: frame.getBoundingClientRect().top + window.scrollY + y, behavior: 'smooth' });
+            }
+        });
+    })();
+    </script>
+</body>
+</html>
