@@ -88,7 +88,7 @@
         <div class="max-w-2xl mx-auto">
             <form id="gate" class="p-6 md:p-8 rounded-xl border border-gray-200 bg-lightbg shadow-sm">
                 <h2 data-vi="Dashboard quản lý" class="text-xl font-serif font-bold text-dark mb-1">Management dashboard</h2>
-                <p data-vi="Nhập mật khẩu để mở. Nội dung trang được mã hóa và chỉ đọc được khi có mật khẩu." class="text-sm text-gray-500 mb-5">Enter the password to open it. The page content is encrypted and can be read only with the password.</p>
+                <p data-vi="Nhập mật khẩu để mở. Mật khẩu được kiểm tra trên bảng tính, trang này không chứa dữ liệu lớp học." class="text-sm text-gray-500 mb-5">Enter the password to open it. The password is checked by the spreadsheet; this page holds no class data.</p>
                 <label for="pw" data-vi="Mật khẩu" class="block text-sm font-semibold text-gray-700 mb-2">Password</label>
                 <div class="flex flex-col sm:flex-row gap-3">
                     <input id="pw" type="password" autocomplete="current-password" required class="flex-1 px-4 py-3 rounded-md border border-gray-300 bg-white focus:outline-none focus:ring-2 focus:ring-secondary">
@@ -112,15 +112,12 @@
     <link rel="stylesheet" href="class-tool/app.css">
     <!-- config.js is read fresh each visit, so a new /exec link works at once -->
     <script>document.write('<script src="class-tool/config.js?t=' + Date.now() + '"><\/script>');</script>
-    <script src="class-tool/vault.js"></script>
     <script src="class-tool/qr.min.js"></script>
     <script src="class-tool/app.js"></script>
     <script>
-    // Password gate: class-tool/vault.js is AES-GCM encrypted with a key derived from the password
-    // (PBKDF2-SHA256). The right password opens the dashboard (class-tool/app.js), which sends the
-    // same password to the Apps Script API for every read.
+    // Password gate: the password is sent to the Apps Script web app, which compares it with a salted
+    // hash kept in the spreadsheet and locks after repeated wrong tries. The page itself holds no data.
     (function () {
-        var V = window.CLASS_TOOL_VAULT;
         var KEY = 'ct-pw';
         var $ = function (id) { return document.getElementById(id); };
 
@@ -130,49 +127,34 @@
             m.textContent = vi() ? textVi : textEn;
             m.className = 'text-sm mt-3 min-h-[1.25rem] ' + (err ? 'text-red-600' : 'text-gray-500');
         }
-        function bytes(b64) {
-            var s = atob(b64), a = new Uint8Array(s.length);
-            for (var i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
-            return a;
-        }
-        async function decrypt(pw) {
-            var base = await crypto.subtle.importKey('raw', new TextEncoder().encode(pw.normalize('NFC')), 'PBKDF2', false, ['deriveKey']);
-            var key = await crypto.subtle.deriveKey({ name: 'PBKDF2', salt: bytes(V.salt), iterations: V.iter, hash: 'SHA-256' },
-                base, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
-            var plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(V.iv) }, key, bytes(V.data));
-            return JSON.parse(new TextDecoder().decode(plain));
-        }
-        function open(pw, payload) {
+        function remember(pw) { try { sessionStorage.setItem(KEY, pw); } catch (e) { /* private mode */ } }
+        function forget() { try { sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ } }
+        function open(pw, ov) {
             // Kept for this tab only, so a reload during class does not ask again.
-            try { sessionStorage.setItem(KEY, pw); } catch (e) { /* private mode */ }
+            remember(pw);
             window.ClassToolApp.start({
-                pw: pw, exec: window.CLASS_TOOL_EXEC, vault: payload,
-                onLock: function () {
-                    try { sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ }
-                    say('', '');
-                    $('pw').focus();
-                }
+                pw: pw, exec: window.CLASS_TOOL_EXEC, ov: ov,
+                onPassword: remember,
+                onLock: function () { forget(); say('', ''); $('pw').focus(); }
             });
         }
-        async function unlock(pw, quiet) {
-            if (!V || !window.crypto || !crypto.subtle) {
-                say('Trình duyệt này không mở được trang. Hãy dùng Chrome, Edge, Safari hoặc Firefox bản mới.',
-                    'This browser cannot open the page. Use a recent Chrome, Edge, Safari or Firefox.', true);
-                return;
-            }
+        function unlock(pw, quiet) {
             $('unlock').disabled = true;
-            if (!quiet) say('Đang mở…', 'Opening…');
-            try {
-                var payload = await decrypt(pw);
+            if (!quiet) say('Đang kiểm tra mật khẩu…', 'Checking the password…');
+            window.ClassToolApp.check(window.CLASS_TOOL_EXEC, pw).then(function (ov) {
                 $('pw').value = '';
                 say('', '');
-                open(pw, payload);
-            } catch (err) {
-                try { sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ }
-                if (!quiet) { say('Mật khẩu chưa đúng.', 'Wrong password.', true); $('pw').select(); }
-            } finally {
-                $('unlock').disabled = false;
-            }
+                open(pw, ov);
+            }, function (err) {
+                forget();
+                var code = err && err.code;
+                if (code === 'BAD_PASSWORD') { if (!quiet) { say('Mật khẩu chưa đúng.', 'Wrong password.', true); $('pw').select(); } }
+                else if (code === 'LOCKED') say(err.message, 'Too many wrong tries. The dashboard is locked for a while.', true);
+                else if (code === 'NO_PASSWORD') say('Truy cập web đang tắt. Bật lại trong bảng tính: Class Tool > Mật khẩu dashboard web.', 'Web access is turned off in the spreadsheet.', true);
+                else if (code === 'NO_EXEC') say('Trang chưa gắn link ứng dụng web (class-tool/config.js).', 'The web app link is not set (class-tool/config.js).', true);
+                else if (code === 'NOT_API') say('Link ứng dụng web đang trỏ tới bản triển khai cũ, chưa có Api.gs. Hãy cập nhật Phiên bản mới cho bản triển khai.', 'The web app link points to an old deployment without Api.gs.', true);
+                else say('Chưa kết nối được bảng tính. Kiểm tra mạng, link /exec trong config.js, và quyền truy cập của bản triển khai là Bất kỳ ai.', 'Cannot reach the spreadsheet. Check the network, the /exec link in config.js, and that the deployment is shared with Anyone.', true);
+            }).then(function () { $('unlock').disabled = false; });
         }
 
         $('gate').addEventListener('submit', function (e) {

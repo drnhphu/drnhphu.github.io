@@ -24,7 +24,7 @@
     var DEFAULT_PANELS = { profile: true, groups: true, surveys: true, qr: false };
 
     var A = {
-        pw: '', exec: '', vault: null, onLock: null, root: null,
+        pw: '', exec: '', onLock: null, onPassword: null, root: null, ks: null, draft: null, picked: null,
         ov: null, cur: null, data: null, timer: null, auto: false, busy: false,
         opts: { view: 'chart', unit: 'pct', order: 'opt', xtMode: 'n' },
         flt: { fi: '', fv: '' }, xt: { r: '', c: '' }
@@ -77,15 +77,18 @@
     }
 
     // ---------------------------------------------------------------- API
-    function api(action, args) {
-        if (!EXEC_RE.test(A.exec)) return Promise.reject(Object.assign(new Error('Chưa gắn link ứng dụng web.'), { code: 'NO_EXEC' }));
-        return fetch(A.exec, {
+    function api(action, args) { return post(A.exec, A.pw, action, args); }
+    function post(exec, pw, action, args) {
+        if (!EXEC_RE.test(exec)) return Promise.reject(Object.assign(new Error('Chưa gắn link ứng dụng web.'), { code: 'NO_EXEC' }));
+        return fetch(exec, {
             method: 'POST', redirect: 'follow',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify({ pw: A.pw, action: action, args: args || {} })
+            body: JSON.stringify({ pw: pw, action: action, args: args || {} })
         }).then(function (r) {
             if (!r.ok) throw Object.assign(new Error('Máy chủ trả lỗi ' + r.status + '.'), { code: 'HTTP' });
-            return r.json();
+            return r.json().catch(function () {
+                throw Object.assign(new Error('Ứng dụng web trả về trang thay vì dữ liệu: bản triển khai chưa có tệp Api.gs.'), { code: 'NOT_API' });
+            });
         }, function () {
             throw Object.assign(new Error('Không kết nối được tới Google Apps Script. Kiểm tra mạng, hoặc link /exec trong config.js.'), { code: 'NET' });
         }).then(function (j) {
@@ -102,9 +105,10 @@
             '  <div class="ct-brand"><b>Class Tool</b><span id="ct-sheet">Đang kết nối…</span></div>' +
             '  <nav class="ct-nav" aria-label="Điều hướng">' +
             '    <button type="button" class="ct-item" data-go="#/"><i class="fa-solid fa-gauge" aria-hidden="true"></i><span class="ct-name">Tổng quan</span></button>' +
-            '    <div class="ct-sec">Lớp học</div><div id="ct-nav-classes"><div class="ct-empty-nav">Đang tải danh sách lớp…</div></div>' +
-            '    <div class="ct-sec">Khảo sát</div><div id="ct-nav-surveys"><div class="ct-empty-nav">Đang tải danh sách khảo sát…</div></div>' +
+            '    <div class="ct-sec">Lớp học<button type="button" class="ct-add" id="ct-add-class" title="Thêm lớp" aria-label="Thêm lớp"><i class="fa-solid fa-plus" aria-hidden="true"></i></button></div><div id="ct-nav-classes"><div class="ct-empty-nav">Đang tải danh sách lớp…</div></div>' +
+            '    <div class="ct-sec">Khảo sát<button type="button" class="ct-add" id="ct-add-survey" title="Tạo khảo sát" aria-label="Tạo khảo sát"><i class="fa-solid fa-plus" aria-hidden="true"></i></button></div><div id="ct-nav-surveys"><div class="ct-empty-nav">Đang tải danh sách khảo sát…</div></div>' +
             '    <div class="ct-sec">Hệ thống</div>' +
+            '    <button type="button" class="ct-item" data-go="#/library"><i class="fa-solid fa-book-open" aria-hidden="true"></i><span class="ct-name">Thư viện câu hỏi</span></button>' +
             '    <button type="button" class="ct-item" data-go="#/settings"><i class="fa-solid fa-gear" aria-hidden="true"></i><span class="ct-name">Cài đặt và kết nối</span></button>' +
             '  </nav>' +
             '  <div class="ct-side-foot"><span id="ct-updated"></span><button type="button" id="ct-lock"><i class="fa-solid fa-lock" aria-hidden="true"></i> Khóa</button></div>' +
@@ -129,6 +133,8 @@
 
         root.querySelectorAll('[data-go]').forEach(function (b) { b.addEventListener('click', function () { go(b.getAttribute('data-go')); }); });
         $('#ct-lock').addEventListener('click', lock);
+        $('#ct-add-class').addEventListener('click', function () { A.root.classList.remove('nav-open'); classModal(null); });
+        $('#ct-add-survey').addEventListener('click', function () { A.draft = null; go('#/new'); });
         $('#ct-menu').addEventListener('click', function () { root.classList.toggle('nav-open'); });
         $('#ct-reload').addEventListener('click', function () { refresh(false); });
         $('#ct-auto').addEventListener('click', toggleAuto);
@@ -141,8 +147,9 @@
     }
     function onKey(e) {
         if (e.key === 'Escape') {
+            var m = A.root && A.root.querySelector('.ct-modal');
             var q = A.root && A.root.querySelector('.ct-qrfull');
-            if (q) q.remove(); else unpresent();
+            if (m) m.remove(); else if (q) q.remove(); else unpresent();
         }
     }
     function setTitle(t, sub) {
@@ -171,7 +178,7 @@
         document.removeEventListener('keydown', onKey);
         window.removeEventListener('hashchange', route);
         if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
-        A.root.remove(); A.root = null; A.pw = ''; A.vault = null; A.ov = null; A.data = null;
+        A.root.remove(); A.root = null; A.pw = ''; A.ov = null; A.data = null; A.ks = null; A.draft = null; A.picked = null;
         document.body.style.overflow = '';
         history.replaceState(null, '', location.pathname);
         if (A.onLock) A.onLock();
@@ -187,7 +194,9 @@
         var h = (location.hash || '#/').replace(/^#\/?/, '');
         var parts = h.split('/').map(function (x) { try { return decodeURIComponent(x); } catch (e) { return x; } });
         if (parts[0] === 'c' && parts.length >= 2) return { name: 'class', cls: parts[1], term: parts[2] || '' };
-        if (parts[0] === 's' && parts[1]) return { name: 'survey', code: parts[1] };
+        if (parts[0] === 's' && parts[1]) return { name: 'survey', code: parts[1], tab: parts[2] === 'edit' || parts[2] === 'responses' ? parts[2] : 'stats' };
+        if (parts[0] === 'new') return { name: 'survey', code: 'new', tab: 'edit' };
+        if (parts[0] === 'library') return { name: 'library' };
         if (parts[0] === 'settings') return { name: 'settings' };
         return { name: 'overview' };
     }
@@ -195,7 +204,7 @@
     function surveyHash(code) { return '#/s/' + encodeURIComponent(code); }
     function route() {
         var r = parseHash();
-        var same = A.cur && A.cur.name === r.name && A.cur.code === r.code && A.cur.cls === r.cls && A.cur.term === r.term;
+        var same = A.cur && A.cur.name === r.name && A.cur.code === r.code && A.cur.cls === r.cls && A.cur.term === r.term && A.cur.tab === r.tab;
         A.cur = r;
         if (!same) { A.flt = { fi: '', fv: '' }; A.xt = { r: '', c: '' }; A.data = null; }
         markNav();
@@ -204,15 +213,38 @@
     function refresh(silent) { loadOverview(true).catch(function () { return null; }).then(function () { if (A.root) load(silent); }); }
     function load(silent) {
         var r = A.cur, view = $('#ct-view');
+        if (silent && (A.root.querySelector('.ct-modal') || r.name === 'library' || r.name === 'settings' || r.tab === 'edit')) return; // never redraw over unsaved edits
         if (r.name === 'settings') { renderSettings(); return; }
+        if (r.name === 'library' || r.tab === 'edit') {
+            view.replaceChildren(el('div', { class: 'ct-loading' }, 'Đang tải dữ liệu…'));
+            if (r.name === 'library') setTitle('Thư viện câu hỏi'); else setTitle(r.code === 'new' ? 'Khảo sát mới' : 'Khảo sát ' + r.code);
+            ensureKs(true).then(function () {
+                if (A.cur !== r) return;
+                stamp();
+                if (r.name === 'library') renderLibrary(); else renderEditor(r.code);
+            }, showError);
+            return;
+        }
+        if (r.tab === 'responses') {
+            if (!silent) { view.replaceChildren(el('div', { class: 'ct-loading' }, 'Đang tải dữ liệu…')); setTitle('Khảo sát ' + r.code); }
+            call('ksListResponses', [r.code]).then(function (d) {
+                if (A.cur !== r) return;
+                stamp();
+                var keep = $('#ct-body').scrollTop;
+                renderResponses(r.code, d);
+                if (silent) $('#ct-body').scrollTop = keep;
+            }, function (e) { if (!silent) showError(e); });
+            return;
+        }
         if (r.name === 'overview') {
+            if (A.fresh && A.ov) { A.fresh = false; renderOverview(A.ov); return; } // the login just read it
             if (!silent || !A.ov) view.replaceChildren(el('div', { class: 'ct-loading' }, 'Đang tải dữ liệu…'));
             loadOverview(silent).then(renderOverview, showError);
             return;
         }
         if (!silent) { view.replaceChildren(el('div', { class: 'ct-loading' }, 'Đang tải dữ liệu…')); setTitle(r.name === 'class' ? r.cls : 'Khảo sát ' + r.code); }
-        var call = r.name === 'class' ? api('class', { cls: r.cls, term: r.term }) : api('survey', { code: r.code });
-        call.then(function (d) {
+        var req = r.name === 'class' ? api('class', { cls: r.cls, term: r.term }) : api('survey', { code: r.code });
+        req.then(function (d) {
             if (A.cur !== r) return;
             A.data = d; stamp();
             var keep = $('#ct-body').scrollTop;
@@ -272,7 +304,7 @@
         var key = r.name === 'class' ? 'c|' + r.cls + '|' + r.term : r.name === 'survey' ? 's|' + r.code : '';
         A.root.querySelectorAll('.ct-item').forEach(function (b) {
             var go2 = b.getAttribute('data-go');
-            var on = b.getAttribute('data-key') === key || (go2 === '#/' && r.name === 'overview') || (go2 === '#/settings' && r.name === 'settings');
+            var on = b.getAttribute('data-key') === key || (go2 === '#/' && r.name === 'overview') || (go2 === '#/settings' && r.name === 'settings') || (go2 === '#/library' && r.name === 'library');
             b.classList.toggle('on', on);
         });
     }
@@ -282,15 +314,16 @@
         var p = el('div', { class: 'ct-panel' });
         var hd = el('div', { class: 'ct-hd' }); hd.appendChild(el('h2', null, 'Kết nối dashboard với bảng tính')); p.appendChild(hd);
         var msg = { NO_EXEC: 'Trang chưa biết link ứng dụng web của Class Tool.',
-                    NO_PASSWORD: 'Bảng tính chưa bật dashboard web.',
-                    BAD_PASSWORD: 'Mật khẩu dashboard trong bảng tính khác mật khẩu vừa nhập ở trang này.',
+                    NO_PASSWORD: 'Truy cập web đang tắt trong bảng tính (menu Class Tool > Mật khẩu dashboard web > Tắt truy cập web).',
+                    BAD_PASSWORD: 'Mật khẩu vừa được đổi ở nơi khác. Bấm Khóa ở góc dưới thanh bên rồi đăng nhập bằng mật khẩu mới.',
+                    NOT_API: 'Link /exec trong config.js đang trỏ tới bản triển khai cũ, chưa có tệp Api.gs. Trong Apps Script, mở Triển khai > Quản lý các lần triển khai, bấm bút chì, chọn Phiên bản mới rồi Triển khai.',
                     LOCKED: err.message,
                     NET: 'Không gọi được ứng dụng web Class Tool. Thường do một trong ba lý do: link /exec trong config.js không còn hoạt động (bản triển khai bị lưu trữ, hoặc đã tạo bản triển khai mới); bản triển khai chưa có tệp Api.gs; quyền truy cập chưa là Bất kỳ ai.' }[err.code] || err.message;
         p.appendChild(el('div', { class: err.code === 'LOCKED' ? 'ct-warnbox' : 'ct-errbox' }, msg));
         var ol = el('ol', { class: 'ct-steps' });
         ol.appendChild(el('li', { html: 'Tạo Google Sheet và triển khai ứng dụng web theo hướng dẫn cài đặt (Bước 1 đến 4). Lần triển khai mới nhất phải có tệp <code>Api.gs</code>.' }));
         ol.appendChild(el('li', { html: 'Dán link kết thúc bằng <code>/exec</code> vào tệp <code>class-tool/config.js</code> trên GitHub rồi bấm Commit changes.' }));
-        ol.appendChild(el('li', { html: 'Trong bảng tính, mở menu <b>Class Tool &gt; Mật khẩu dashboard web</b> và đặt mật khẩu trùng mật khẩu trang này.' }));
+        ol.appendChild(el('li', { html: 'Bản triển khai phải để <b>Thực thi với tư cách: Tôi</b> và <b>Người có quyền truy cập: Bất kỳ ai</b>. Mặc định Google để Chỉ mình tôi, khi đó trang này và form học viên đều không mở được.' }));
         ol.appendChild(el('li', null, 'Quay lại đây, bấm Tải lại.'));
         p.appendChild(ol);
         if (err.code === 'NET' && EXEC_RE.test(A.exec)) {
@@ -305,17 +338,14 @@
             test.appendChild(icon('fa-arrow-up-right-from-square')); test.appendChild(document.createTextNode('Thử mở link /exec'));
             row.appendChild(test);
         }
-        if (A.vault && A.vault.guideUrl) {
-            var g = el('a', { class: 'ct-btn', href: A.vault.guideUrl, target: '_blank', rel: 'noopener' });
-            g.appendChild(icon('fa-book')); g.appendChild(document.createTextNode('Hướng dẫn cài đặt')); row.appendChild(g);
-        }
+        row.appendChild(guideLink());
         row.appendChild(btn('Tải lại', 'primary', 'fa-arrows-rotate', function () { refresh(false); }));
         p.appendChild(row);
         return p;
     }
     function showError(err) {
         var view = $('#ct-view');
-        if (['NO_EXEC', 'NO_PASSWORD', 'BAD_PASSWORD', 'LOCKED', 'NET'].indexOf(err.code) >= 0) {
+        if (['NO_EXEC', 'NO_PASSWORD', 'BAD_PASSWORD', 'LOCKED', 'NET', 'NOT_API'].indexOf(err.code) >= 0) {
             setTitle('Chưa đọc được dữ liệu');
             view.replaceChildren(setupCard(err));
             return;
@@ -401,6 +431,7 @@
         setTitle(d.cls, sub);
         var view = $('#ct-view'); view.textContent = '';
         var prefs = panelPrefs(d);
+        view.appendChild(classActions(d));
 
         var bar = el('div', { class: 'ct-toolbar ct-hide-present' });
         bar.appendChild(el('span', { class: 'ct-muted' }, 'Hiện trên màn hình:'));
@@ -567,7 +598,7 @@
             b.disabled = true;
             api('setSurveyOpen', { code: s.code, open: !open }).then(function () {
                 return loadOverview(true);
-            }).then(after, function (e) { b.disabled = false; alert(e.message); });
+            }).then(after, function (e) { b.disabled = false; fail(e); });
         });
         return b;
     }
@@ -817,6 +848,7 @@
         sub.appendChild(document.createTextNode(' ' + [s.cls, s.term, 'mã ' + s.code].filter(Boolean).join(' · ')));
         setTitle(s.name, sub);
         var view = $('#ct-view'); view.textContent = '';
+        view.appendChild(surveyTabs(s.code, 'stats'));
 
         // Toolbar (hidden while presenting)
         var bar = el('div', { class: 'ct-toolbar ct-hide-present' });
@@ -1097,50 +1129,589 @@
     }
 
     // ---------------------------------------------------------------- settings
+    // ---------------------------------------------------------------- management: shared pieces
+    var GUIDE_URL = 'https://claude.ai/artifact/LQ6aGhBVyPnQULkCik73FH';
+    var TYPE_LABEL = {};
+    TYPE_LABEL[TY.CHOICE] = 'Trắc nghiệm, chọn một';
+    TYPE_LABEL[TY.MULTI] = 'Hộp kiểm, chọn nhiều';
+    TYPE_LABEL[TY.SCALE] = 'Thang điểm';
+    TYPE_LABEL[TY.GRID] = 'Lưới thang điểm (nhiều mệnh đề)';
+    TYPE_LABEL[TY.TEXT] = 'Trả lời ngắn';
+    TYPE_LABEL[TY.PARA] = 'Đoạn văn';
+    TYPE_LABEL[TY.NUMBER] = 'Số';
+    TYPE_LABEL[TY.SECTION] = 'Tiêu đề phần';
+    var EDITABLE_TYPES = [TY.CHOICE, TY.MULTI, TY.SCALE, TY.GRID, TY.TEXT, TY.PARA, TY.NUMBER, TY.SECTION];
+    function typeLabel(t) { return TYPE_LABEL[t] || TYPE_LABEL[TY.TEXT]; }
+
+    function call(fn, args) { return api('call', { fn: fn, args: args || [] }); }
+    function toast(msg, kind) {
+        if (!A.root) return;
+        var t = el('div', { class: 'ct-toast' + (kind ? ' ' + kind : ''), role: 'status' }, msg);
+        A.root.appendChild(t);
+        setTimeout(function () { t.classList.add('out'); setTimeout(function () { t.remove(); }, 400); }, kind === 'err' ? 6000 : 3500);
+    }
+    function fail(e) { toast((e && e.message) || 'Có lỗi xảy ra.', 'err'); }
+    function busy(b, on, text) {
+        if (!b) return;
+        if (on) { b.dataset.html = b.innerHTML; b.disabled = true; if (text) b.textContent = text; }
+        else { b.disabled = false; if (b.dataset.html) b.innerHTML = b.dataset.html; }
+    }
+    function ensureKs(force) {
+        if (A.ks && !force) return Promise.resolve(A.ks);
+        return call('ksInit').then(function (st) { A.ks = st; return st; });
+    }
+    function setKs(st) { if (st && st.library) A.ks = st; return st; }
+    function libByCode() { var m = {}; ((A.ks && A.ks.library) || []).forEach(function (f) { m[f.code] = f; }); return m; }
+    function surveyMeta(code) { return ((A.ov && A.ov.surveys) || []).filter(function (s) { return s.code === code; })[0] || null; }
+    function input(attrs, value) { var i = el('input', Object.assign({ class: 'ct-input' }, attrs || {})); if (value !== undefined && value !== null) i.value = value; return i; }
+    function field(label, control, hint) {
+        var w = el('label', { class: 'ct-field' });
+        w.appendChild(el('span', { class: 'ct-label' }, label));
+        w.appendChild(control);
+        if (hint) w.appendChild(el('span', { class: 'ct-hint' }, hint));
+        return w;
+    }
+    function selectOf(options, value, attrs) {
+        var s = el('select', Object.assign({ class: 'ct-input' }, attrs || {}));
+        options.forEach(function (o) { var opt = el('option', { value: o[0] }, o[1]); s.appendChild(opt); });
+        if (value !== undefined) s.value = value;
+        return s;
+    }
+    function modal(title, nodes, actions, wide) {
+        var wrap = el('div', { class: 'ct-modal', role: 'dialog', 'aria-modal': 'true', 'aria-label': title });
+        var box = el('div', { class: 'ct-modal-box' + (wide ? ' wide' : '') });
+        box.appendChild(el('h2', null, title));
+        nodes.forEach(function (n) { if (n) box.appendChild(n); });
+        var row = el('div', { class: 'ct-modal-actions' });
+        actions.forEach(function (a) { row.appendChild(a); });
+        box.appendChild(row);
+        wrap.appendChild(box);
+        var m = { el: wrap, box: box, close: function () { wrap.remove(); } };
+        wrap.addEventListener('mousedown', function (e) { if (e.target === wrap) m.close(); });
+        A.root.appendChild(wrap);
+        return m;
+    }
+    /** Destructive actions: the person types the survey code or class name to enable the button. */
+    function confirmTyped(title, text, expect, label, onOk) {
+        var inp = input({ type: 'text', autocomplete: 'off', 'aria-label': label });
+        var ok = btn('Xóa vĩnh viễn', 'dangerfill', 'fa-trash');
+        ok.disabled = true;
+        var m = modal(title, [el('p', { class: 'ct-modal-text' }, text), field(label, inp)], [btn('Hủy', '', null, function () { m.close(); }), ok]);
+        inp.addEventListener('input', function () { ok.disabled = norm(inp.value) !== norm(expect); });
+        ok.addEventListener('click', function () { var v = inp.value; m.close(); onOk(v); });
+        setTimeout(function () { inp.focus(); }, 30);
+    }
+    function confirmPlain(title, text, okLabel, onOk) {
+        var ok = btn(okLabel, 'dangerfill', 'fa-trash');
+        var m = modal(title, [el('p', { class: 'ct-modal-text' }, text)], [btn('Hủy', '', null, function () { m.close(); }), ok]);
+        ok.addEventListener('click', function () { m.close(); onOk(); });
+    }
+    function afterChange(msg) {
+        toast(msg, 'ok');
+        return loadOverview(true).catch(function () { return null; });
+    }
+
+    // ---------------------------------------------------------------- surveys: tabs and actions
+    function surveySub(s) {
+        var sub = el('span');
+        if (!s) return sub;
+        sub.appendChild(statusChip(s.status));
+        sub.appendChild(document.createTextNode(' ' + [s.cls, s.term, 'mã ' + s.code].filter(Boolean).join(' · ')));
+        return sub;
+    }
+    function surveyTabs(code, tab) {
+        var bar = el('div', { class: 'ct-tabs ct-hide-present', role: 'tablist' });
+        [['stats', 'Thống kê', 'fa-chart-column'], ['responses', 'Phản hồi', 'fa-table-list'], ['edit', 'Soạn câu hỏi', 'fa-pen-to-square']].forEach(function (t) {
+            var b = btn(t[1], 'tab' + (tab === t[0] ? ' on' : ''), t[2], function () { go(surveyHash(code) + (t[0] === 'stats' ? '' : '/' + t[0])); });
+            b.setAttribute('role', 'tab'); b.setAttribute('aria-selected', tab === t[0] ? 'true' : 'false');
+            bar.appendChild(b);
+        });
+        var right = el('div', { class: 'ct-actions' });
+        var dup = btn('Nhân bản', '', 'fa-copy');
+        dup.addEventListener('click', function () { duplicateSurvey(code, dup); });
+        right.appendChild(dup);
+        right.appendChild(btn('Xóa khảo sát', 'danger', 'fa-trash', function () { deleteSurvey(code); }));
+        bar.appendChild(right);
+        return bar;
+    }
+    function duplicateSurvey(code, b) {
+        busy(b, true, 'Đang nhân bản…');
+        call('ksDuplicateSurvey', [code]).then(function (st) {
+            setKs(st); A.draft = null;
+            return afterChange('Đã tạo bản sao, đang Đóng và chưa có phản hồi. Sửa tên rồi bấm Lưu.').then(function () { go(surveyHash(st.saved) + '/edit'); });
+        }).catch(fail).then(function () { busy(b, false); });
+    }
+    function deleteSurvey(code) {
+        var s = surveyMeta(code) || { code: code, name: code, responses: 0 };
+        var done = function (st) { setKs(st); A.draft = null; afterChange('Đã xóa khảo sát ' + s.name + '.').then(function () { go('#/'); }); };
+        if (s.responses > 0) {
+            confirmTyped('Xóa khảo sát kèm ' + s.responses + ' phản hồi?',
+                'Đợt "' + s.name + '", sheet trả lời KS ' + s.code + ' và sheet thống kê TK ' + s.code + ' sẽ bị xóa. Link khảo sát sẽ báo không tìm thấy. Câu hỏi trong thư viện vẫn giữ.',
+                s.code, 'Gõ mã khảo sát ' + s.code + ' để xác nhận', function (typed) { call('ksDeleteSurvey', [s.code, typed]).then(done, fail); });
+        } else {
+            confirmPlain('Xóa khảo sát "' + s.name + '"?', 'Đợt này chưa có phản hồi. Câu hỏi trong thư viện vẫn giữ.', 'Xóa khảo sát', function () { call('ksDeleteSurvey', [s.code, '']).then(done, fail); });
+        }
+    }
+
+    // ---------------------------------------------------------------- surveys: responses tab
+    function renderResponses(code, d) {
+        var s = surveyMeta(code) || d.survey;
+        setTitle(s.name, surveySub(s));
+        var view = $('#ct-view'); view.textContent = '';
+        view.appendChild(surveyTabs(code, 'responses'));
+        A.picked = A.picked && A.picked.code === code ? A.picked : { code: code, keys: {} };
+        var picked = A.picked.keys;
+        var invalid = d.rows.filter(function (r) { return !r.valid; }).length;
+        var bar = el('div', { class: 'ct-toolbar' });
+        bar.appendChild(el('span', { class: 'ct-muted' }, d.rows.length + ' phản hồi' + (invalid ? ', ' + invalid + ' đã bỏ tích Hiệu lực' : '')));
+        var right = el('div', { class: 'ct-actions' });
+        var delSel = btn('Xóa phản hồi đã chọn', '', 'fa-trash');
+        var delAll = btn('Xóa tất cả phản hồi', 'danger', 'fa-trash-can');
+        right.appendChild(delSel); right.appendChild(delAll);
+        bar.appendChild(right);
+        view.appendChild(bar);
+        if (!d.rows.length) {
+            view.appendChild(el('div', { class: 'ct-note' }, 'Đợt này chưa có phản hồi. Bấm Mã QR ở thẻ Thống kê để học viên quét.'));
+            delSel.hidden = true; delAll.hidden = true;
+            return;
+        }
+        var armed = null;
+        function syncSel() {
+            var n = Object.keys(picked).length;
+            if (armed) { clearTimeout(armed); armed = null; }
+            delSel.disabled = n === 0;
+            delSel.className = 'ct-btn';
+            delSel.innerHTML = '';
+            delSel.appendChild(icon('fa-trash'));
+            delSel.appendChild(document.createTextNode(n ? 'Xóa ' + n + ' phản hồi đã chọn' : 'Xóa phản hồi đã chọn'));
+        }
+        delSel.addEventListener('click', function () {
+            var keys = Object.keys(picked);
+            if (!keys.length) return;
+            if (!armed) {
+                delSel.className = 'ct-btn dangerfill';
+                delSel.textContent = 'Bấm lần nữa để xóa vĩnh viễn ' + keys.length + ' phản hồi';
+                armed = setTimeout(syncSel, 5000);
+                return;
+            }
+            clearTimeout(armed); armed = null;
+            busy(delSel, true, 'Đang xóa…');
+            call('ksDeleteResponses', [code, keys]).then(function (st) {
+                setKs(st); A.picked = null;
+                afterChange('Đã xóa ' + st.removed + ' phản hồi.').then(function () { load(true); });
+            }).catch(function (e) { busy(delSel, false); fail(e); });
+        });
+        delAll.addEventListener('click', function () {
+            confirmTyped('Xóa tất cả ' + d.rows.length + ' phản hồi?',
+                'Mọi câu trả lời của đợt "' + s.name + '" và sheet thống kê TK ' + code + ' sẽ bị xóa. Đợt khảo sát, câu hỏi và link vẫn giữ để thu lại từ đầu.',
+                code, 'Gõ mã khảo sát ' + code + ' để xác nhận', function (typed) {
+                    call('ksClearResponses', [code, typed]).then(function (st) {
+                        setKs(st); A.picked = null;
+                        afterChange('Đã xóa ' + st.removed + ' phản hồi. Đợt khảo sát và link vẫn giữ.').then(function () { load(true); });
+                    }, fail);
+                });
+        });
+
+        var wrap = el('div', { class: 'ct-scroll' });
+        var t = el('table', { class: 'ct-resp' }), thead = el('thead'), hr = el('tr');
+        var all = el('input', { type: 'checkbox', 'aria-label': 'Chọn tất cả phản hồi' });
+        all.checked = d.rows.every(function (r) { return picked[r.key]; });
+        all.addEventListener('change', function () {
+            d.rows.forEach(function (r) { if (all.checked) picked[r.key] = true; else delete picked[r.key]; });
+            t.querySelectorAll('tbody input[type=checkbox]').forEach(function (cb) { cb.checked = all.checked; cb.closest('tr').classList.toggle('picked', all.checked); });
+            syncSel();
+        });
+        var th0 = el('th'); th0.appendChild(all); hr.appendChild(th0);
+        hr.appendChild(el('th', { class: 'ct-nowrap' }, 'Thời điểm'));
+        hr.appendChild(el('th', null, 'Hiệu lực'));
+        d.columns.forEach(function (c) { hr.appendChild(el('th', { title: c }, c.length > 40 ? c.slice(0, 39) + '…' : c)); });
+        thead.appendChild(hr); t.appendChild(thead);
+        var tb = el('tbody');
+        d.rows.forEach(function (r) {
+            var tr = el('tr', { class: (picked[r.key] ? 'picked' : '') + (r.valid ? '' : ' invalid') });
+            var cb = el('input', { type: 'checkbox', 'aria-label': 'Chọn phản hồi lúc ' + r.time });
+            cb.checked = !!picked[r.key];
+            cb.addEventListener('change', function () {
+                if (cb.checked) picked[r.key] = true; else delete picked[r.key];
+                tr.classList.toggle('picked', cb.checked);
+                all.checked = d.rows.every(function (x) { return picked[x.key]; });
+                syncSel();
+            });
+            var td0 = el('td'); td0.appendChild(cb); tr.appendChild(td0);
+            tr.appendChild(el('td', { class: 'ct-nowrap' }, r.time));
+            tr.appendChild(el('td', null, r.valid ? 'Có' : 'Không'));
+            r.cells.forEach(function (v) { tr.appendChild(el('td', { title: v }, v.length > 80 ? v.slice(0, 79) + '…' : v)); });
+            tb.appendChild(tr);
+        });
+        t.appendChild(tb); wrap.appendChild(t);
+        view.appendChild(wrap);
+        view.appendChild(el('div', { class: 'ct-small' }, 'Phản hồi mới nhất ở trên. Xóa là vĩnh viễn; nếu xóa nhầm, mở bảng tính > Tệp > Lịch sử phiên bản để lấy lại bản trước.'));
+        syncSel();
+    }
+
+    // ---------------------------------------------------------------- surveys: editor tab
+    function renderEditor(code) {
+        var lib = libByCode();
+        var s = code === 'new' ? null : (A.ks.surveys.filter(function (x) { return x.code === code; })[0] || null);
+        if (code !== 'new' && !s) { showError(new Error('Không tìm thấy khảo sát ' + code + '.')); return; }
+        var key = s ? s.code : 'new';
+        if (!A.draft || A.draft.key !== key) {
+            A.draft = s ? { key: key, code: s.code, name: s.name, cls: s.cls, term: s.term, status: s.status, intro: s.intro,
+                            questions: s.questions.map(function (q) { return { code: q.code, req: q.req }; }) }
+                        : { key: 'new', code: '', name: '', cls: '', term: '', status: 'Mở', intro: '', questions: [] };
+        }
+        var d = A.draft;
+        setTitle(s ? s.name : 'Khảo sát mới', s ? surveySub(surveyMeta(s.code) || s) : 'Chưa lưu');
+        var view = $('#ct-view'); view.textContent = '';
+        if (s) view.appendChild(surveyTabs(s.code, 'edit'));
+
+        // General
+        var p1 = panel('Thông tin chung');
+        var grid = el('div', { class: 'ct-grid2' });
+        var name = input({ type: 'text', maxlength: '120', placeholder: 'Ví dụ: Khảo sát đầu kỳ' }, d.name);
+        name.addEventListener('input', function () { d.name = name.value; });
+        var classes = ((A.ov && A.ov.classes) || []);
+        var clsOpts = [['', 'Không gắn lớp']].concat(classes.map(function (c) { return [c.cls + '\u0001' + c.term, c.cls + (c.term ? ' · ' + c.term : '')]; }));
+        var curCls = d.cls ? d.cls + '\u0001' + d.term : '';
+        if (curCls && !clsOpts.some(function (o) { return o[0] === curCls; })) clsOpts.push([curCls, d.cls + (d.term ? ' · ' + d.term : '') + ' (không có trong Cấu hình)']);
+        var cls = selectOf(clsOpts, curCls);
+        cls.addEventListener('change', function () { var p = cls.value.split('\u0001'); d.cls = p[0] || ''; d.term = p[1] || ''; });
+        var status = selectOf([['Mở', 'Mở, học viên điền được'], ['Đóng', 'Đóng, form báo đã đóng']], d.status);
+        status.addEventListener('change', function () { d.status = status.value; });
+        var intro = el('textarea', { class: 'ct-input', rows: '2', maxlength: '500', placeholder: 'Một hai câu giải thích mục đích, hiện ở đầu form' });
+        intro.value = d.intro || '';
+        intro.addEventListener('input', function () { d.intro = intro.value; });
+        grid.appendChild(field('Tên khảo sát', name));
+        grid.appendChild(field('Lớp', cls, 'Thêm lớp mới ở mục Lớp học, thanh bên trái'));
+        grid.appendChild(field('Trạng thái', status));
+        grid.appendChild(field('Lời giới thiệu', intro));
+        p1.appendChild(grid);
+        view.appendChild(p1);
+
+        // Questions
+        var p2 = panel('Câu hỏi', [
+            btn('Câu hỏi mới', 'primary', 'fa-plus', function () { fieldModal(null, true, TY.CHOICE); }),
+            btn('Tiêu đề phần', '', 'fa-heading', function () { fieldModal(null, true, TY.SECTION); })
+        ]);
+        var t = el('table', { class: 'ct-qtable' }), tb = el('tbody');
+        var n = 0;
+        if (!d.questions.length) {
+            var tr0 = el('tr'); tr0.appendChild(el('td', { colspan: '5', class: 'ct-muted' }, 'Chưa có câu hỏi. Bấm "Câu hỏi mới", hoặc lấy câu có sẵn từ thư viện ở dưới.'));
+            tb.appendChild(tr0);
+        }
+        d.questions.forEach(function (q, i) {
+            var f = lib[q.code] || { code: q.code, vi: q.code + ' (không còn trong thư viện)', type: TY.TEXT, builtin: true, options: [], rows: [] };
+            var section = f.type === TY.SECTION;
+            var tr = el('tr', { class: section ? 'sec' : '' });
+            tr.appendChild(el('td', { class: 'ct-muted ct-nowrap' }, section ? '' : String(++n)));
+            var nm = el('td');
+            nm.appendChild(el('div', { style: section ? 'font-weight:700' : 'font-weight:600' }, f.vi));
+            var extra = f.type === TY.GRID ? (f.rows || []).length + ' dòng' : (f.type === TY.CHOICE || f.type === TY.MULTI) ? (f.options || []).length + ' lựa chọn' : '';
+            nm.appendChild(el('div', { class: 'ct-muted', style: 'font-size:12px' }, [typeLabel(f.type), extra].filter(Boolean).join(' · ')));
+            tr.appendChild(nm);
+            var reqTd = el('td', { class: 'ct-nowrap' });
+            if (!section) {
+                var lab = el('label', { class: 'ct-check' });
+                var cb = el('input', { type: 'checkbox' }); cb.checked = q.req;
+                cb.addEventListener('change', function () { q.req = cb.checked; });
+                lab.appendChild(cb); lab.appendChild(document.createTextNode(' Bắt buộc'));
+                reqTd.appendChild(lab);
+            }
+            tr.appendChild(reqTd);
+            var act = el('td', { class: 'ct-nowrap', style: 'text-align:right' });
+            var up = btn('', 'sm', 'fa-arrow-up', function () { move(i, -1); }); up.title = 'Đưa lên'; up.setAttribute('aria-label', 'Đưa lên'); up.disabled = i === 0;
+            var dn = btn('', 'sm', 'fa-arrow-down', function () { move(i, 1); }); dn.title = 'Đưa xuống'; dn.setAttribute('aria-label', 'Đưa xuống'); dn.disabled = i === d.questions.length - 1;
+            act.appendChild(up); act.appendChild(dn);
+            if (!f.builtin && lib[q.code]) act.appendChild(btn('Sửa', 'sm', null, function () { fieldModal(f, false); }));
+            act.appendChild(btn('Bỏ', 'sm danger', null, function () { d.questions.splice(i, 1); renderEditor(code); }));
+            tr.appendChild(act);
+            tb.appendChild(tr);
+        });
+        t.appendChild(tb); p2.appendChild(t);
+        function move(i, dir) {
+            var j = i + dir; if (j < 0 || j >= d.questions.length) return;
+            var tmp = d.questions[i]; d.questions[i] = d.questions[j]; d.questions[j] = tmp;
+            renderEditor(code);
+        }
+        var used = d.questions.map(function (q) { return q.code; });
+        var avail = A.ks.library.filter(function (f) { return used.indexOf(f.code) < 0; });
+        var addRow = el('div', { class: 'ct-toolbar', style: 'margin-top:12px' });
+        var pick = selectOf([['', avail.length ? 'Lấy câu có sẵn trong thư viện…' : 'Đã dùng hết thư viện']].concat(avail.map(function (f) { return [f.code, f.vi + ' · ' + typeLabel(f.type)]; })), '');
+        pick.style.maxWidth = '460px';
+        addRow.appendChild(pick);
+        addRow.appendChild(btn('Thêm vào khảo sát', '', 'fa-plus', function () {
+            if (!pick.value) return;
+            d.questions.push({ code: pick.value, req: false });
+            renderEditor(code);
+        }));
+        p2.appendChild(addRow);
+        view.appendChild(p2);
+
+        // Link and save
+        var save = btn(s ? 'Lưu thay đổi' : 'Tạo khảo sát', 'primary', 'fa-floppy-disk');
+        var bar = el('div', { class: 'ct-savebar' });
+        if (s) {
+            var url = surveyLink(A.ov && A.ov.baseUrl, s.code);
+            var linkBox = el('div', { class: 'ct-linkrow' });
+            var li = input({ type: 'text', readonly: 'readonly', 'aria-label': 'Link khảo sát' }, url);
+            linkBox.appendChild(li);
+            linkBox.appendChild(btn('Sao chép', '', 'fa-copy', function () { copyText(url); }));
+            linkBox.appendChild(btn('Mã QR', '', 'fa-qrcode', function () { qrFull(s.name, url, s.code); }));
+            bar.appendChild(linkBox);
+        }
+        bar.appendChild(save);
+        view.appendChild(bar);
+        save.addEventListener('click', function () {
+            if (!String(d.name).trim()) { toast('Hãy đặt tên khảo sát.', 'err'); name.focus(); return; }
+            var libNow = libByCode();
+            if (!d.questions.some(function (q) { return libNow[q.code] && libNow[q.code].type !== TY.SECTION; })) { toast('Hãy thêm ít nhất một câu hỏi.', 'err'); return; }
+            busy(save, true, 'Đang lưu…');
+            call('ksSaveSurvey', [{ code: d.code, name: d.name, cls: d.cls, term: d.term, status: d.status, intro: d.intro, questions: d.questions }]).then(function (st) {
+                setKs(st); A.draft = null;
+                var wasNew = !d.code;
+                return afterChange(wasNew ? 'Đã tạo khảo sát. Bấm Mã QR để học viên quét.' : 'Đã lưu khảo sát.').then(function () {
+                    if (wasNew) go(surveyHash(st.saved) + '/edit'); else renderEditor(st.saved);
+                });
+            }).catch(function (e) { busy(save, false); fail(e); });
+        });
+    }
+    function copyText(text) {
+        var done = function () { toast('Đã sao chép link.', 'ok'); };
+        try { navigator.clipboard.writeText(text).then(done, function () { toast('Không sao chép được, hãy chọn link và nhấn Ctrl+C.', 'err'); }); }
+        catch (e) { toast('Không sao chép được, hãy chọn link và nhấn Ctrl+C.', 'err'); }
+    }
+
+    // ---------------------------------------------------------------- question editor (modal)
+    function fieldModal(f, addToDraft, presetType) {
+        var type = selectOf(EDITABLE_TYPES.map(function (t) { return [t, typeLabel(t)]; }), f ? f.type : (presetType || TY.CHOICE));
+        var vi = input({ type: 'text', maxlength: '200' }, f ? f.vi : '');
+        var en = input({ type: 'text', maxlength: '200', placeholder: 'Để trống nếu form chỉ tiếng Việt' }, f ? f.en : '');
+        var desc = el('textarea', { class: 'ct-input', rows: '2', maxlength: '300', placeholder: 'Hướng dẫn ngắn hiện dưới câu hỏi' }); desc.value = f ? (f.desc || '') : '';
+        var opts = el('textarea', { class: 'ct-input', rows: '5', placeholder: 'Mỗi dòng một lựa chọn' });
+        opts.value = f && f.options ? f.options.filter(function (o) { return !isOther(o); }).join('\n') : '';
+        var other = el('input', { type: 'checkbox' }); other.checked = !!(f && f.allowOther);
+        var otherLab = el('label', { class: 'ct-check' }); otherLab.appendChild(other); otherLab.appendChild(document.createTextNode(' Thêm lựa chọn "Khác" để học viên tự ghi'));
+        var smin = selectOf([['0', '0'], ['1', '1']], f && f.scale ? String(f.scale.min) : '1');
+        var maxOpts = []; for (var v = 2; v <= 10; v++) maxOpts.push([String(v), String(v)]);
+        var smax = selectOf(maxOpts, f && f.scale ? String(f.scale.max) : '5');
+        var low = input({ type: 'text', maxlength: '40', placeholder: 'Ví dụ: Rất không đồng ý' }, f && f.scale ? f.scale.low || '' : '');
+        var high = input({ type: 'text', maxlength: '40', placeholder: 'Ví dụ: Rất đồng ý' }, f && f.scale ? f.scale.high || '' : '');
+        var rows = el('textarea', { class: 'ct-input', rows: '4', placeholder: 'Mỗi dòng một mệnh đề, tối đa 30' }); rows.value = f && f.rows ? f.rows.join('\n') : '';
+
+        var used = f ? ((A.ks && A.ks.surveys) || []).filter(function (s) { return s.questions.some(function (q) { return q.code === f.code; }); }) : [];
+        var usage = used.length > 1 ? el('div', { class: 'ct-warnbox' }, 'Câu này đang dùng ở ' + used.length + ' đợt khảo sát: ' + used.map(function (s) { return s.name; }).join(', ') + '. Sửa ở đây sẽ đổi ở tất cả các đợt đó.') : null;
+        var viField = field('Câu hỏi (tiếng Việt)', vi);
+        var optWrap = el('div'); optWrap.appendChild(field('Các lựa chọn', opts)); optWrap.appendChild(otherLab);
+        var scaleWrap = el('div', { class: 'ct-grid4' });
+        scaleWrap.appendChild(field('Từ', smin)); scaleWrap.appendChild(field('Đến', smax));
+        scaleWrap.appendChild(field('Nhãn đầu thấp', low)); scaleWrap.appendChild(field('Nhãn đầu cao', high));
+        var rowsWrap = field('Các mệnh đề', rows);
+        function sync() {
+            var t = type.value;
+            optWrap.hidden = !(t === TY.CHOICE || t === TY.MULTI);
+            scaleWrap.hidden = !(t === TY.SCALE || t === TY.GRID);
+            rowsWrap.hidden = t !== TY.GRID;
+            viField.querySelector('.ct-label').textContent = t === TY.SECTION ? 'Tiêu đề phần (tiếng Việt)' : 'Câu hỏi (tiếng Việt)';
+        }
+        type.addEventListener('change', sync);
+        var ok = btn('Lưu câu hỏi', 'primary', 'fa-floppy-disk');
+        var m = modal(f ? 'Sửa câu hỏi' : (presetType === TY.SECTION ? 'Thêm tiêu đề phần' : 'Thêm câu hỏi mới'),
+            [usage, field('Kiểu câu hỏi', type), viField, field('Tên tiếng Anh', en), field('Mô tả', desc), optWrap, scaleWrap, rowsWrap],
+            [btn('Hủy', '', null, function () { m.close(); }), ok], true);
+        sync();
+        setTimeout(function () { vi.focus(); }, 30);
+        ok.addEventListener('click', function () {
+            var lines = function (ta) { return ta.value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean); };
+            var t = type.value;
+            var def = { code: f ? f.code : null, type: t, vi: vi.value, en: en.value, desc: desc.value, options: lines(opts), allowOther: other.checked,
+                        scaleMin: Number(smin.value), scaleMax: Number(smax.value), lowLabel: low.value, highLabel: high.value, rows: lines(rows) };
+            if (!def.vi.trim()) { toast(t === TY.SECTION ? 'Hãy nhập tiêu đề phần.' : 'Hãy nhập câu hỏi.', 'err'); return; }
+            if ((t === TY.CHOICE || t === TY.MULTI) && def.options.length < 2) { toast('Cần ít nhất 2 lựa chọn.', 'err'); return; }
+            if (t === TY.GRID && !def.rows.length) { toast('Lưới thang điểm cần ít nhất 1 dòng mệnh đề.', 'err'); return; }
+            busy(ok, true, 'Đang lưu…');
+            call('ksSaveField', [def]).then(function (st) {
+                setKs(st);
+                if (addToDraft && A.draft && !A.draft.questions.some(function (q) { return q.code === st.savedField; })) A.draft.questions.push({ code: st.savedField, req: false });
+                m.close();
+                toast(addToDraft ? 'Đã thêm câu hỏi. Nhớ bấm Lưu khảo sát.' : 'Đã lưu câu hỏi.', 'ok');
+                if (A.cur.name === 'library') renderLibrary(); else if (A.cur.name === 'survey' && A.cur.tab === 'edit') renderEditor(A.cur.code);
+            }).catch(function (e) { busy(ok, false); fail(e); });
+        });
+    }
+
+    // ---------------------------------------------------------------- question library
+    function renderLibrary() {
+        setTitle('Thư viện câu hỏi', 'Câu hỏi dùng chung cho mọi đợt khảo sát');
+        var view = $('#ct-view'); view.textContent = '';
+        var p = panel('Câu hỏi trong thư viện', [btn('Câu hỏi mới', 'primary', 'fa-plus', function () { fieldModal(null, false, TY.CHOICE); })]);
+        var t = el('table'), th = el('thead'), tr = el('tr');
+        ['Câu hỏi', 'Kiểu', 'Chi tiết', 'Nguồn', 'Đang dùng', ''].forEach(function (h, i) { tr.appendChild(el('th', { class: i === 4 ? 'n' : '' }, h)); });
+        th.appendChild(tr); t.appendChild(th);
+        var tb = el('tbody');
+        A.ks.library.forEach(function (f) {
+            var used = A.ks.surveys.filter(function (s) { return s.questions.some(function (q) { return q.code === f.code; }); }).length;
+            var r = el('tr', { class: f.type === TY.SECTION ? 'sec' : '' });
+            var nm = el('td'); nm.appendChild(el('div', { style: 'font-weight:600' }, f.vi)); if (f.en) nm.appendChild(el('div', { class: 'ct-muted', style: 'font-size:12px' }, f.en));
+            r.appendChild(nm);
+            r.appendChild(el('td', { class: 'ct-nowrap' }, typeLabel(f.type)));
+            var detail = '';
+            if (f.type === TY.CHOICE || f.type === TY.MULTI) { var o = f.options.map(shortLabel); detail = o.slice(0, 4).join(', ') + (o.length > 4 ? ' và ' + (o.length - 4) + ' lựa chọn khác' : ''); }
+            else if (f.type === TY.SCALE || f.type === TY.GRID) detail = (f.type === TY.GRID ? f.rows.length + ' dòng, ' : '') + 'thang ' + f.scale.min + ' đến ' + f.scale.max;
+            r.appendChild(el('td', { class: 'ct-muted' }, detail));
+            r.appendChild(el('td', { class: 'ct-nowrap' }, f.builtin ? 'Có sẵn' : 'Tự thêm'));
+            r.appendChild(el('td', { class: 'n' }, used ? used + ' đợt' : ''));
+            var act = el('td', { class: 'ct-nowrap', style: 'text-align:right' });
+            if (!f.builtin) {
+                act.appendChild(btn('Sửa', 'sm', null, function () { fieldModal(f, false); }));
+                if (!used) act.appendChild(btn('Xóa', 'sm danger', null, function () {
+                    confirmPlain('Xóa câu hỏi "' + f.vi + '"?', 'Câu này không nằm trong đợt khảo sát nào.', 'Xóa câu hỏi', function () {
+                        call('ksDeleteField', [f.code]).then(function (st) { setKs(st); toast('Đã xóa câu hỏi.', 'ok'); renderLibrary(); }, fail);
+                    });
+                }));
+            }
+            r.appendChild(act);
+            tb.appendChild(r);
+        });
+        t.appendChild(tb); p.appendChild(t);
+        p.appendChild(el('div', { class: 'ct-small' }, 'Câu "Có sẵn" dùng danh sách lựa chọn của phần chia nhóm (sheet Danh mục). Câu đã có người trả lời thì không đổi được kiểu, để dữ liệu cũ không bị đọc sai.'));
+        view.appendChild(p);
+    }
+
+    // ---------------------------------------------------------------- classes: actions and editor
+    function classMeta(cls, term) { return ((A.ov && A.ov.classes) || []).filter(function (c) { return c.cls === cls && c.term === term; })[0] || null; }
+    function classActions(d) {
+        var bar = el('div', { class: 'ct-toolbar ct-hide-present' });
+        var open = d.status === 'Mở';
+        var tog = btn(open ? 'Đóng form hồ sơ' : 'Mở form hồ sơ', open ? '' : 'primary', open ? 'fa-lock' : 'fa-lock-open');
+        tog.addEventListener('click', function () {
+            busy(tog, true, 'Đang lưu…');
+            call('adminSaveClass', [{ cls: d.cls, term: d.term, status: open ? 'Đóng' : 'Mở' }]).then(function () {
+                return afterChange(open ? 'Đã đóng form hồ sơ của lớp ' + d.cls + '.' : 'Đã mở form hồ sơ cho lớp ' + d.cls + '.');
+            }).then(function () { load(true); }).catch(function (e) { busy(tog, false); fail(e); });
+        });
+        bar.appendChild(tog);
+        bar.appendChild(btn('Mã QR form hồ sơ', '', 'fa-qrcode', function () { qrFull('Hồ sơ chia nhóm · ' + d.cls, formBase(A.ov && A.ov.baseUrl), null); }));
+        bar.appendChild(btn('Sửa lớp', '', 'fa-pen', function () { classModal(classMeta(d.cls, d.term) || { cls: d.cls, term: d.term, status: d.status }); }));
+        bar.appendChild(btn('Xóa dữ liệu lớp', 'danger', 'fa-trash', function () {
+            confirmTyped('Xóa dữ liệu lớp ' + d.cls + (d.term ? ' · ' + d.term : '') + '?',
+                'Sẽ xóa ' + d.people.length + ' hồ sơ học viên, ' + d.constraints + ' ràng buộc' + (d.saved ? ' và ' + d.saved.groups.length + ' nhóm đã lưu' : '') +
+                ' của lớp này. Lớp vẫn còn trong danh sách nên link form vẫn dùng được để thu lại từ đầu. Lớp khác không bị ảnh hưởng.',
+                d.cls, 'Gõ tên lớp ' + d.cls + ' để xác nhận', function (typed) {
+                    call('adminDeleteClassData', [d.cls, d.term, typed]).then(function (r) {
+                        return afterChange('Đã xóa ' + r.profiles + ' hồ sơ, ' + r.constraints + ' ràng buộc và ' + r.groups + ' dòng nhóm của lớp ' + d.cls + '.');
+                    }).then(function () { load(true); }).catch(fail);
+                });
+        }));
+        return bar;
+    }
+    function classModal(c) {
+        var isNew = !c;
+        c = c || { cls: '', term: '', status: 'Mở', req: {} };
+        var cls = input({ type: 'text', maxlength: '60', placeholder: 'Ví dụ: MBA-K25' }, c.cls);
+        var term = input({ type: 'text', maxlength: '40', placeholder: 'Ví dụ: HK1 2026-2027' }, c.term);
+        if (!isNew) { cls.readOnly = true; term.readOnly = true; }
+        var status = selectOf([['Mở', 'Mở, học viên điền form hồ sơ được'], ['Đóng', 'Đóng']], c.status || 'Mở');
+        var grid = el('div', { class: 'ct-grid2' });
+        grid.appendChild(field('Tên lớp', cls, isNew ? '' : 'Muốn đổi tên, hãy tạo lớp mới'));
+        grid.appendChild(field('Học kỳ', term));
+        grid.appendChild(field('Form hồ sơ', status));
+        var fields = (A.ov && A.ov.fields) || [];
+        var t = el('table', { class: 'ct-reqtable' }), tb = el('tbody'), sels = {};
+        fields.forEach(function (f) {
+            var r = el('tr');
+            r.appendChild(el('td', null, f.label));
+            var s = selectOf([['Bắt buộc', 'Bắt buộc'], ['Không bắt buộc', 'Không bắt buộc'], ['Ẩn', 'Ẩn']], (c.req && c.req[f.key]) || f.def);
+            sels[f.key] = s;
+            var td = el('td'); td.appendChild(s); r.appendChild(td);
+            tb.appendChild(r);
+        });
+        t.appendChild(tb);
+        var ok = btn(isNew ? 'Thêm lớp' : 'Lưu', 'primary', 'fa-floppy-disk');
+        var m = modal(isNew ? 'Thêm lớp' : 'Sửa lớp ' + c.cls, [grid, el('h3', { class: 'ct-modal-sub' }, 'Thông tin hỏi trên form hồ sơ'), t,
+            el('div', { class: 'ct-small' }, 'Cần ít nhất một trong Họ tên, Mã ID, Email không bị ẩn để nhận ra học viên.')],
+            [btn('Hủy', '', null, function () { m.close(); }), ok], true);
+        setTimeout(function () { (isNew ? cls : status).focus(); }, 30);
+        ok.addEventListener('click', function () {
+            var req = {}; Object.keys(sels).forEach(function (k) { req[k] = sels[k].value; });
+            if (!cls.value.trim()) { toast('Hãy nhập tên lớp.', 'err'); return; }
+            if (req.name === 'Ẩn' && req.id === 'Ẩn' && req.email === 'Ẩn') { toast('Hãy để hiện ít nhất một trong Họ tên, Mã ID, Email.', 'err'); return; }
+            busy(ok, true, 'Đang lưu…');
+            var def = { cls: cls.value.trim(), term: term.value.trim(), status: status.value, req: req };
+            call('adminSaveClass', [def]).then(function () {
+                m.close();
+                return afterChange(isNew ? 'Đã thêm lớp ' + def.cls + '.' : 'Đã lưu lớp ' + def.cls + '.');
+            }).then(function () { go(classHash(def)); if (!isNew) load(true); }).catch(function (e) { busy(ok, false); fail(e); });
+        });
+    }
+
+    function guideLink() {
+        var g = el('a', { class: 'ct-btn', href: GUIDE_URL, target: '_blank', rel: 'noopener' });
+        g.appendChild(icon('fa-book')); g.appendChild(document.createTextNode('Hướng dẫn cài đặt'));
+        return g;
+    }
     function renderSettings() {
         setTitle('Cài đặt và kết nối');
         var view = $('#ct-view'); view.textContent = '';
+        var ov = A.ov;
         var p1 = panel('Kết nối');
         var dl = el('dl', { class: 'ct-kv' });
         var row = function (k, v) { dl.appendChild(el('dt', null, k)); var dd = el('dd'); if (typeof v === 'string') dd.textContent = v; else dd.appendChild(v); dl.appendChild(dd); };
         row('Ứng dụng web', EXEC_RE.test(A.exec) ? A.exec.replace(/(\/s\/.{6}).+(.{6}\/exec)$/, '$1…$2') : 'Chưa gắn (config.js)');
-        row('Bảng tính', A.ov ? A.ov.sheet : 'Chưa đọc được');
-        row('Link form học viên', A.ov ? formBase(A.ov.baseUrl) : SITE_FORM);
+        row('Bảng tính', ov ? ov.sheet : 'Chưa đọc được');
+        var base = ov ? formBase(ov.baseUrl) : SITE_FORM;
+        row('Link form học viên', base);
         p1.appendChild(dl);
         var acts = el('div', { class: 'ct-toolbar', style: 'margin-top:14px' });
-        if (A.vault && /^https:\/\/docs\.google\.com\/spreadsheets\//.test(A.vault.sheetUrl || '')) {
-            var sh = el('a', { class: 'ct-btn primary', href: A.vault.sheetUrl, target: '_blank', rel: 'noopener' });
+        if (ov && /^https:\/\/docs\.google\.com\/spreadsheets\//.test(ov.sheetUrl || '')) {
+            var sh = el('a', { class: 'ct-btn', href: ov.sheetUrl, target: '_blank', rel: 'noopener' });
             sh.appendChild(icon('fa-table')); sh.appendChild(document.createTextNode('Mở bảng tính')); acts.appendChild(sh);
+        }
+        if (ov && ov.baseUrl !== SITE_FORM) {
+            var fix = btn('Dùng link form trên website', 'primary', 'fa-link');
+            fix.addEventListener('click', function () {
+                busy(fix, true, 'Đang lưu…');
+                call('ksSetBaseUrl', [SITE_FORM]).then(function () { return afterChange('Mã QR và link khảo sát từ nay dùng ' + SITE_FORM + '.'); })
+                    .then(renderSettings).catch(function (e) { busy(fix, false); fail(e); });
+            });
+            acts.appendChild(fix);
         }
         var cfg = el('a', { class: 'ct-btn', href: 'https://github.com/drnhphu/drnhphu.github.io/edit/main/class-tool/config.js', target: '_blank', rel: 'noopener' });
         cfg.appendChild(el('i', { class: 'fa-brands fa-github', 'aria-hidden': 'true' })); cfg.appendChild(document.createTextNode('Sửa config.js')); acts.appendChild(cfg);
+        acts.appendChild(guideLink());
         p1.appendChild(acts);
-        p1.appendChild(el('div', { class: 'ct-small' }, 'Đổi mật khẩu: đặt lại cùng lúc ở hai nơi, trong bảng tính (Class Tool > Mật khẩu dashboard web) và ở trang này (nhờ mã hóa lại trang). Nếu hai nơi khác nhau, dashboard báo không đọc được dữ liệu.'));
+        if (ov && ov.baseUrl !== SITE_FORM) p1.appendChild(el('div', { class: 'ct-small' }, 'Link form học viên nên là ' + SITE_FORM + ': link này giữ nguyên khi bạn tạo bản triển khai mới, nên mã QR đã in vẫn dùng được.'));
         view.appendChild(p1);
 
-        var p2 = panel('Cài đặt và cập nhật mã');
-        p2.appendChild(el('p', { class: 'ct-muted', style: 'margin-bottom:12px' }, 'Gói mã gồm 7 tệp cho Apps Script' + (A.vault && A.vault.built ? ', bản ngày ' + A.vault.built.split('-').reverse().join('/') : '') + '. Sau khi thay mã, cập nhật Phiên bản mới cho bản triển khai.'));
-        var a2 = el('div', { class: 'ct-toolbar' });
-        if (A.vault && A.vault.zip) a2.appendChild(btn('Tải mã nguồn (.zip)', 'primary', 'fa-download', function () {
-            var bin = atob(A.vault.zip), arr = new Uint8Array(bin.length);
-            for (var i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-            var a = el('a', { href: URL.createObjectURL(new Blob([arr], { type: 'application/zip' })), download: A.vault.zipName || 'class-tool-code.zip' });
-            document.body.appendChild(a); a.click(); a.remove();
-            setTimeout(function () { URL.revokeObjectURL(a.href); }, 10000);
-        }));
-        if (A.vault && A.vault.guideUrl) {
-            var g = el('a', { class: 'ct-btn', href: A.vault.guideUrl, target: '_blank', rel: 'noopener' });
-            g.appendChild(icon('fa-book')); g.appendChild(document.createTextNode('Hướng dẫn cài đặt')); a2.appendChild(g);
-        }
-        p2.appendChild(a2);
-        p2.appendChild(el('div', { class: 'ct-small' }, 'Hướng dẫn mở trên Claude, cần đăng nhập tài khoản Claude của tôi.'));
+        var p2 = panel('Đổi mật khẩu dashboard');
+        var cur = input({ type: 'password', autocomplete: 'current-password' });
+        var n1 = input({ type: 'password', autocomplete: 'new-password', minlength: '8' });
+        var n2 = input({ type: 'password', autocomplete: 'new-password', minlength: '8' });
+        var g = el('div', { class: 'ct-grid3' });
+        g.appendChild(field('Mật khẩu hiện tại', cur)); g.appendChild(field('Mật khẩu mới', n1, 'Ít nhất 8 ký tự')); g.appendChild(field('Nhập lại mật khẩu mới', n2));
+        p2.appendChild(g);
+        var save = btn('Đổi mật khẩu', 'primary', 'fa-key');
+        var r2 = el('div', { class: 'ct-toolbar', style: 'margin-top:12px;margin-bottom:0' }); r2.appendChild(save); p2.appendChild(r2);
+        save.addEventListener('click', function () {
+            if (cur.value !== A.pw) { toast('Mật khẩu hiện tại chưa đúng.', 'err'); cur.select(); return; }
+            if (n1.value.length < 8) { toast('Mật khẩu mới cần ít nhất 8 ký tự.', 'err'); n1.focus(); return; }
+            if (n1.value !== n2.value) { toast('Hai lần nhập mật khẩu mới chưa khớp.', 'err'); n2.select(); return; }
+            busy(save, true, 'Đang lưu…');
+            api('setPassword', { newPw: n1.value }).then(function () {
+                A.pw = n1.value;
+                if (A.onPassword) A.onPassword(n1.value);
+                cur.value = n1.value = n2.value = '';
+                busy(save, false);
+                toast('Đã đổi mật khẩu. Lần sau mở dashboard bằng mật khẩu mới.', 'ok');
+            }).catch(function (e) { busy(save, false); fail(e); });
+        });
+        p2.appendChild(el('div', { class: 'ct-small' }, 'Mật khẩu chỉ lưu dạng băm trong bảng tính. Quên mật khẩu: mở bảng tính, menu Class Tool > Mật khẩu dashboard web để đặt lại.'));
         view.appendChild(p2);
 
         var p3 = panel('Phím tắt và mẹo trình chiếu');
         var ul = el('ul', { class: 'ct-steps' });
         ['Bấm Trình chiếu để ẩn thanh bên và các nút; Esc để thoát.',
          'Ở màn lớp, chọn phần nào hiện bằng các nút "Hiện trên màn hình". Lựa chọn được nhớ riêng cho từng lớp trên máy này.',
-         'Ở màn khảo sát, bấm biểu tượng con mắt trên một câu để ẩn câu đó khi chiếu.',
+         'Ở thẻ Thống kê của khảo sát, bấm biểu tượng con mắt trên một câu để ẩn câu đó khi chiếu.',
          'Bật Tự cập nhật để số liệu tự tải lại mỗi 30 giây trong lúc học viên đang trả lời.',
          'Mã QR phóng to hiện số phản hồi, tự cập nhật mỗi 15 giây.'].forEach(function (t) { ul.appendChild(el('li', null, t)); });
         p3.appendChild(ul);
@@ -1149,12 +1720,17 @@
 
     // ---------------------------------------------------------------- start
     function start(opts) {
-        A.pw = opts.pw; A.exec = String(opts.exec || '').trim(); A.vault = opts.vault || null; A.onLock = opts.onLock || null;
-        A.cur = null;
+        A.pw = opts.pw; A.exec = String(opts.exec || '').trim(); A.onLock = opts.onLock || null; A.onPassword = opts.onPassword || null;
+        A.cur = null; A.ks = null; A.draft = null;
         buildShell();
+        A.fresh = !!opts.ov;
+        if (opts.ov) { A.ov = opts.ov; stamp(); $('#ct-sheet').textContent = opts.ov.sheet || 'Đã kết nối'; renderNav(); }
         route();
         if (A.cur.name !== 'overview') loadOverview(false).catch(function () { /* the screen shows the setup card */ });
     }
 
-    window.ClassToolApp = { start: start, _test: { describe: describe, cronbach: cronbach, chiSquare: chiSquare } };
+    /** Used by the login form: the password is checked by the spreadsheet, not by this page. */
+    function check(exec, pw) { return post(String(exec || '').trim(), pw, 'overview'); }
+
+    window.ClassToolApp = { start: start, check: check, _test: { describe: describe, cronbach: cronbach, chiSquare: chiSquare } };
 })();
