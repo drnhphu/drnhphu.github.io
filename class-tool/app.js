@@ -489,11 +489,12 @@
             if (!answered) return;
             var cats = options.slice();
             Object.keys(counts).forEach(function (k) { if (cats.indexOf(k) < 0) cats.push(k); });
-            var list = cats.map(function (k) { return { label: k, n: counts[k] || 0 }; });
+            var list = cats.map(function (k, i) { return { label: k, n: counts[k] || 0, idx: i }; });
             if (A.opts.order === 'count') list.sort(function (a, b) { return b.n - a.n; });
-            if (list.length > 8) list = list.filter(function (x) { return x.n > 0; });
             var c = card(f.vi, answered + '/' + people.length + ' đã điền');
-            bars(c, list, answered, 'trong ' + answered + ' người đã điền');
+            var kind = chartKind(c, { scope: 'class:' + d.cls + '|' + d.term, key: f.key, redraw: function () { renderClass(d); } },
+                ['bar', 'col', 'pie'], list.length >= 2 && list.length <= PIE_MAX ? 'pie' : 'bar');
+            drawCats(c, kind, list, answered, 'trong ' + answered + ' người đã điền');
             cards.appendChild(c);
         });
         if (!d.shown || d.shown.exp !== false) {
@@ -679,7 +680,7 @@
         });
         var cats = f.options.slice();
         Object.keys(counts).forEach(function (k) { if (cats.indexOf(k) < 0) cats.push(k); });
-        var list = cats.map(function (k) { return { label: k, n: counts[k] || 0, legacy: !!legacy[k] }; });
+        var list = cats.map(function (k, i) { return { label: k, n: counts[k] || 0, legacy: !!legacy[k], idx: i }; });
         if (A.opts.order === 'count') list.sort(function (a, b) { return b.n - a.n; });
         return { list: list, answered: answered, texts: texts };
     }
@@ -830,6 +831,153 @@
         });
         c.appendChild(h); c.appendChild(labels);
     }
+    // Chart type per question: horizontal bars, columns or pie, remembered on this computer.
+    // Pie colours: categorical slots 1-6 in fixed order (adjacent and wrap-around pairs validated: colour-blind
+    // ΔE >= 8, normal vision ΔE >= 15); past six slices the smallest fold into a grey rest slice.
+    // Ordered scales use one blue ramp, light to dark, interpolated in OKLab and validated for each length.
+    var CAT = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17'];
+    var CAT_INK = ['#ffffff', '#ffffff', '#ffffff', '#0b0b0b', '#ffffff', '#ffffff'];
+    var REST = '#c2c2c2';
+    var RAMPS = {
+        2: ['#84b9f3', '#0e3d7e'],
+        3: ['#84b9f3', '#4879b7', '#0e3d7e'],
+        4: ['#84b9f3', '#5c8ecb', '#3565a4', '#0e3d7e'],
+        5: ['#84b9f3', '#6699d5', '#4879b7', '#2b5b9a', '#0e3d7e'],
+        6: ['#84b9f3', '#6c9fdb', '#5486c3', '#3d6dac', '#265595', '#0e3d7e'],
+        7: ['#84b9f3', '#70a3df', '#5c8ecb', '#4879b7', '#3565a4', '#225191', '#0e3d7e']
+    };
+    var PIE_MAX = 6;
+    var KIND_LABEL = { bar: 'Cột ngang', col: 'Cột đứng', pie: 'Biểu đồ tròn' };
+    var KIND_ICON = { bar: 'fa-chart-bar', col: 'fa-chart-column', pie: 'fa-chart-pie' };
+    function keepScroll(fn) { var b = $('#ct-body'), t = b ? b.scrollTop : 0; fn(); if (b) b.scrollTop = t; }
+    function chartPrefs(scope) { return store('ct-chart:' + scope) || {}; }
+    /** Picks the remembered chart type for one question, else the default, and puts the switch in the card head. */
+    function chartKind(c, ctx, kinds, def) {
+        var saved = chartPrefs(ctx.scope)[ctx.key];
+        var cur = kinds.indexOf(saved) >= 0 ? saved : def;
+        if (ctx.table) return cur;
+        var g = el('div', { class: 'ct-kind ct-hide-present', role: 'group', 'aria-label': 'Kiểu biểu đồ' });
+        kinds.forEach(function (k) {
+            var b = el('button', { type: 'button', class: k === cur ? 'on' : '', title: KIND_LABEL[k], 'aria-label': KIND_LABEL[k], 'aria-pressed': k === cur ? 'true' : 'false' });
+            b.appendChild(icon(KIND_ICON[k]));
+            b.addEventListener('click', function () {
+                if (k === cur) return;
+                var p = chartPrefs(ctx.scope); p[ctx.key] = k; store('ct-chart:' + ctx.scope, p);
+                keepScroll(ctx.redraw);
+            });
+            g.appendChild(b);
+        });
+        var hd = c.querySelector('.ct-hd');
+        hd.insertBefore(g, hd.querySelector('.ct-hide'));
+        return cur;
+    }
+    /** Bars or columns drop options nobody chose when there are many; returns how many were dropped. */
+    function drawCats(c, kind, list, base, tipBase, opts) {
+        if (kind === 'pie') { pieChart(c, list, base, tipBase, opts); return 0; }
+        var shown = list.length > 8 ? list.filter(function (x) { return x.n > 0; }) : list;
+        if (kind === 'col') colChart(c, shown, base, tipBase); else bars(c, shown, base, tipBase);
+        return list.length - shown.length;
+    }
+    function valText(n, base) { return A.opts.unit === 'pct' ? fmt(pct(n, base)) + '%' : fmt(n, 0); }
+    function colChart(c, list, base, tipBase) {
+        var max = Math.max.apply(null, list.map(function (x) { return x.n; })) || 1;
+        // Each column keeps room for its label; with many options the chart scrolls sideways instead of breaking words.
+        var outer = el('div', { class: 'ct-cols-wrap' }), inner = el('div', { style: 'min-width:' + (list.length * 68) + 'px' });
+        var h = el('div', { class: 'ct-hist ct-cols' }), labels = el('div', { class: 'ct-hlabels ct-clabels' });
+        list.forEach(function (x) {
+            var w = el('div', { class: 'colw' });
+            w.appendChild(el('div', { class: 'cv' }, valText(x.n, base)));
+            var col = el('div', { class: 'col' + (x.n ? '' : ' zero') });
+            if (x.n) col.style.height = (x.n / max * 100) + '%';
+            w.appendChild(col);
+            hover(w, x.label + ': ' + x.n + ' người, ' + fmt(pct(x.n, base)) + '% ' + tipBase);
+            h.appendChild(w);
+            labels.appendChild(el('div', { class: x.legacy ? 'legacy' : '' }, x.short || shortLabel(x.label)));
+        });
+        inner.appendChild(h); inner.appendChild(labels); outer.appendChild(inner); c.appendChild(outer);
+    }
+    /** White or near-black, whichever reads better on the fill. */
+    function inkOn(hex) {
+        var lum = [1, 3, 5].map(function (i) { var v = parseInt(hex.substr(i, 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+        var L = 0.2126 * lum[0] + 0.7152 * lum[1] + 0.0722 * lum[2];
+        return 1.05 / (L + 0.05) >= (L + 0.05) / 0.0534 ? '#ffffff' : '#0b0b0b';
+    }
+    function svgEl(tag, attrs) {
+        var e = document.createElementNS('http://www.w3.org/2000/svg', tag);
+        Object.keys(attrs || {}).forEach(function (k) { e.setAttribute(k, attrs[k]); });
+        return e;
+    }
+    /**
+     * Pie of the options people chose, starting at 12 o'clock and going clockwise in the list's order.
+     * opts.points: number of points of an ordered scale (blue ramp coloured by x.idx); otherwise categorical.
+     */
+    function pieChart(c, list, base, tipBase, opts) {
+        opts = opts || {};
+        var items = list.filter(function (x) { return x.n > 0; });
+        var zeros = list.filter(function (x) { return !x.n; });
+        var restParts = [];
+        if (!opts.points && items.length > PIE_MAX) {
+            var keep = items.slice().sort(function (a, b) { return b.n - a.n || a.idx - b.idx; }).slice(0, PIE_MAX - 1);
+            restParts = items.filter(function (x) { return keep.indexOf(x) < 0; });
+            items = items.filter(function (x) { return keep.indexOf(x) >= 0; });
+        }
+        // Colour follows the option: by its place in the option list when all fit, else by place among the slices.
+        var byIdx = items.slice().sort(function (a, b) { return a.idx - b.idx; });
+        items.forEach(function (x) {
+            var k;
+            if (opts.points) { x.fill = RAMPS[opts.points][x.idx]; x.ink = inkOn(x.fill); return; }
+            k = list.length <= PIE_MAX ? x.idx : byIdx.indexOf(x);
+            x.fill = CAT[k]; x.ink = CAT_INK[k];
+        });
+        if (restParts.length) {
+            items.push({ label: 'Các lựa chọn còn lại', short: 'Các lựa chọn còn lại (' + restParts.length + ')', rest: true, fill: REST, ink: '#0b0b0b',
+                n: restParts.reduce(function (s, x) { return s + x.n; }, 0) });
+        }
+        var total = items.reduce(function (s, x) { return s + x.n; }, 0);
+        var wrap = el('div', { class: 'ct-pie' });
+        var svg = svgEl('svg', { viewBox: '0 0 200 200', role: 'img',
+            'aria-label': 'Biểu đồ tròn: ' + items.map(function (x) { return shortLabel(x.label) + ' ' + fmt(pct(x.n, base)) + '%'; }).join(', ') });
+        var cx = 100, cy = 100, r = 97, a0 = -Math.PI / 2;
+        var labelsLayer = [];
+        items.forEach(function (x) {
+            var frac = x.n / total, a1 = a0 + frac * 2 * Math.PI, shape;
+            if (frac >= 0.9999) shape = svgEl('circle', { cx: cx, cy: cy, r: r });
+            else {
+                var p0 = [cx + r * Math.cos(a0), cy + r * Math.sin(a0)], p1 = [cx + r * Math.cos(a1), cy + r * Math.sin(a1)];
+                shape = svgEl('path', { d: 'M' + cx + ' ' + cy + 'L' + p0[0].toFixed(2) + ' ' + p0[1].toFixed(2) +
+                    'A' + r + ' ' + r + ' 0 ' + (frac > 0.5 ? 1 : 0) + ' 1 ' + p1[0].toFixed(2) + ' ' + p1[1].toFixed(2) + 'Z' });
+            }
+            shape.setAttribute('fill', x.fill);
+            shape.setAttribute('stroke', '#ffffff'); shape.setAttribute('stroke-width', '2'); shape.setAttribute('stroke-linejoin', 'round');
+            hover(shape, (x.rest ? x.short : x.label) + ': ' + x.n + ' người, ' + fmt(pct(x.n, base)) + '% ' + tipBase);
+            svg.appendChild(shape);
+            if (frac >= 0.08) {
+                var mid = (a0 + a1) / 2, rr = frac >= 0.9999 ? 0 : r * 0.62;
+                var t = svgEl('text', { x: (cx + rr * Math.cos(mid)).toFixed(1), y: (cy + rr * Math.sin(mid)).toFixed(1), fill: x.ink,
+                    'text-anchor': 'middle', 'dominant-baseline': 'central', class: 'ct-pie-val' });
+                t.textContent = valText(x.n, base);
+                labelsLayer.push(t);
+            }
+            a0 = a1;
+        });
+        labelsLayer.forEach(function (t) { svg.appendChild(t); });
+        wrap.appendChild(svg);
+        var lg = el('ul', { class: 'ct-legend' });
+        items.forEach(function (x) {
+            var li = el('li');
+            var sw = el('span', { class: 'sw' }); sw.style.background = x.fill;
+            li.appendChild(sw);
+            li.appendChild(el('span', { class: 'nm' + (x.legacy ? ' legacy' : '') }, x.short || shortLabel(x.label)));
+            li.appendChild(el('span', { class: 'v' }, valText(x.n, base)));
+            hover(li, (x.rest ? x.short : x.label) + ': ' + x.n + ' người, ' + fmt(pct(x.n, base)) + '% ' + tipBase);
+            lg.appendChild(li);
+        });
+        wrap.appendChild(lg);
+        c.appendChild(wrap);
+        if (restParts.length) note(c, 'Các lựa chọn còn lại gồm: ' + restParts.map(function (x) { return shortLabel(x.label) + ' (' + x.n + ')'; }).join('; ') + '.');
+        if (zeros.length && zeros.length <= 12) note(c, 'Không ai chọn: ' + zeros.map(function (x) { return shortLabel(x.label); }).join('; ') + '.');
+        else if (zeros.length) note(c, zeros.length + ' lựa chọn không ai chọn.');
+    }
     function note(c, text) { c.appendChild(el('div', { class: 'ct-small' }, text)); }
     function otherList(c, texts) {
         var t = Object.keys(texts);
@@ -907,9 +1055,10 @@
             hide.appendChild(icon('fa-eye-slash'));
             hide.addEventListener('click', function () { var h = hiddenQs(s.code); h.push(f.code); store('ct-hideq:' + s.code, h); renderSurvey(d); });
             c.querySelector('.ct-hd').appendChild(hide);
-            if (f.type === TY.CHOICE) renderChoice(c, f, values);
-            else if (f.type === TY.MULTI) renderMulti(c, f, values);
-            else if (f.type === TY.SCALE) renderScale(c, f, values);
+            var ctx = { scope: s.code, key: f.code, table: A.opts.view === 'table', redraw: function () { renderSurvey(d); } };
+            if (f.type === TY.CHOICE) renderChoice(c, f, values, ctx);
+            else if (f.type === TY.MULTI) renderMulti(c, f, values, ctx);
+            else if (f.type === TY.SCALE) renderScale(c, f, values, ctx);
             else if (f.type === TY.GRID) renderGrid(c, f, values);
             else if (f.type === TY.NUMBER) renderNumber(c, values);
             else if (f.type === TY.PARA) renderParagraph(c, values);
@@ -928,29 +1077,29 @@
         });
         return s;
     }
-    function renderChoice(c, f, values) {
+    function renderChoice(c, f, values, ctx) {
         var r = choiceCats(f, values), base = r.answered;
         if (!base) return empty(c);
+        var kind = chartKind(c, ctx, ['bar', 'col', 'pie'], r.list.length >= 2 && r.list.length <= PIE_MAX ? 'pie' : 'bar');
         if (A.opts.view === 'table') {
             c.appendChild(table(['Lựa chọn', 'Số lượng', 'Phần trăm'],
                 r.list.map(function (x) { return [x.label + (x.legacy ? ' (không còn trong danh sách)' : ''), fmt(x.n, 0), fmt(pct(x.n, base)) + '%']; })
                     .concat([['Tổng số người trả lời', fmt(base, 0), '100%']]), 1));
         } else {
-            var shown = r.list.length > 8 ? r.list.filter(function (x) { return x.n > 0; }) : r.list;
-            bars(c, shown, base, 'trong ' + base + ' người trả lời');
-            var hid = r.list.length - shown.length;
+            var hid = drawCats(c, kind, r.list, base, 'trong ' + base + ' người trả lời');
             note(c, 'Phần trăm tính trên ' + base + ' người trả lời câu này.' + (hid ? ' Ẩn ' + hid + ' lựa chọn không ai chọn.' : ''));
         }
         otherList(c, r.texts);
     }
-    function renderMulti(c, f, values) {
+    function renderMulti(c, f, values, ctx) {
         var r = choiceCats(f, values), base = r.answered;
         if (!base) return empty(c);
+        var kind = chartKind(c, ctx, ['bar', 'col'], 'bar');
         if (A.opts.view === 'table') {
             c.appendChild(table(['Lựa chọn', 'Số người chọn', '% người trả lời'],
                 r.list.map(function (x) { return [x.label + (x.legacy ? ' (không còn trong danh sách)' : ''), fmt(x.n, 0), fmt(pct(x.n, base)) + '%']; }), 1));
         } else {
-            bars(c, r.list.length > 8 ? r.list.filter(function (x) { return x.n > 0; }) : r.list, base, 'trong ' + base + ' người trả lời');
+            drawCats(c, kind, r.list, base, 'trong ' + base + ' người trả lời');
         }
         var per = values.filter(function (v) { return v && v.length; }).map(function (v) { return v.length; });
         note(c, 'Mỗi người chọn được nhiều đáp án nên tổng phần trăm có thể vượt 100%. Trung bình mỗi người chọn ' +
@@ -961,13 +1110,16 @@
     function pointLabel(f, v) {
         return String(v) + (v === f.scale.min && f.scale.low ? ' · ' + f.scale.low : v === f.scale.max && f.scale.high ? ' · ' + f.scale.high : '');
     }
-    function renderScale(c, f, values) {
+    function renderScale(c, f, values, ctx) {
         var xs = values.filter(function (v) { return typeof v === 'number'; });
         var s = describe(xs);
         if (!s) return empty(c);
-        var list = scalePoints(f).map(function (v) { return { label: pointLabel(f, v), short: pointLabel(f, v), n: xs.filter(function (x) { return x === v; }).length }; });
+        var pts = scalePoints(f);
+        var list = pts.map(function (v, i) { return { label: pointLabel(f, v), short: pointLabel(f, v), n: xs.filter(function (x) { return x === v; }).length, idx: i }; });
+        var kind = chartKind(c, ctx, RAMPS[pts.length] ? ['bar', 'col', 'pie'] : ['bar', 'col'], 'col');
         if (A.opts.view === 'table') c.appendChild(table(['Mức', 'Số lượng', 'Phần trăm'], list.map(function (x) { return [x.label, fmt(x.n, 0), fmt(pct(x.n, s.n)) + '%']; }), 1));
-        else bars(c, list, s.n, 'trong ' + s.n + ' người trả lời');
+        else if (kind === 'pie') pieChart(c, list, s.n, 'trong ' + s.n + ' người trả lời', { points: pts.length });
+        else drawCats(c, kind, list, s.n, 'trong ' + s.n + ' người trả lời');
         c.appendChild(el('div', { class: 'ct-desc' }, 'Trung bình ' + fmt(s.mean, 2) + ' · Độ lệch chuẩn ' + fmt(s.sd, 2) + ' · Trung vị ' + fmt(s.median, 1) +
             ' trên thang ' + f.scale.min + ' đến ' + f.scale.max));
     }
