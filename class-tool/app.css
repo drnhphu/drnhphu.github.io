@@ -144,6 +144,13 @@
 .ct-group li.stale { color: var(--muted); text-decoration: line-through; }
 .ct-group .ct-facts { display: flex; flex-wrap: wrap; gap: 4px; }
 .ct-radios { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.ct-scroll-x { overflow-x: auto; }
+.ct-scroll-x > table { min-width: 520px; }
+.ct-scroll-x > table td:first-child { min-width: 170px; }
+.ct-callout { margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: var(--accent-soft); border: 1px solid #c9d7f2; display: flex; flex-direction: column; gap: 4px; }
+.ct-new { margin-left: 6px; font-size: 11px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 7px; }
+.ct-toast.act { display: flex; align-items: center; gap: 14px; }
+.ct-toast.act button { background: #fff; color: var(--ok); border: 0; border-radius: 7px; padding: 5px 12px; font: inherit; font-weight: 600; cursor: pointer; }
 .ct-group li.ct-member { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ct-group li.ct-member .nm { min-width: 0; overflow-wrap: anywhere; }
 .ct-group .ct-move { flex: none; font: inherit; font-size: 12px; color: var(--ink2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 4px; background: #fff; max-width: 76px; }

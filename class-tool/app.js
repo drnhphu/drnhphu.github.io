@@ -402,7 +402,7 @@
 
         var ps = el('div', { class: 'ct-panel' }), hs = el('div', { class: 'ct-hd' });
         hs.appendChild(el('h2', null, 'Khảo sát')); ps.appendChild(hs);
-        if (!ov.surveys.length) ps.appendChild(el('div', { class: 'ct-note' }, 'Chưa có đợt khảo sát. Tạo trong bảng tính: Class Tool > Khảo sát và thống kê.'));
+        if (!ov.surveys.length) ps.appendChild(el('div', { class: 'ct-note' }, 'Chưa có đợt khảo sát. Bấm dấu + cạnh mục Khảo sát ở thanh bên để tạo.'));
         else {
             var t2 = el('table'), th2 = el('thead'), tr2 = el('tr');
             ['Đợt khảo sát', 'Lớp', 'Trạng thái', 'Ngày tạo', 'Phản hồi'].forEach(function (h, i) { tr2.appendChild(el('th', { class: i === 4 ? 'n' : '' }, h)); });
@@ -452,7 +452,7 @@
         var tiles = el('div', { class: 'ct-tiles' });
         tiles.appendChild(tile('Hồ sơ hợp lệ', fmt(active.length, 0), d.term));
         tiles.appendChild(tile('Nhóm đã lưu', d.saved ? fmt(d.saved.groups.length, 0) : '0', d.saved ? d.saved.label : 'chưa chia nhóm'));
-        tiles.appendChild(tile('Người mới chưa vào nhóm', fmt(d.newcomers, 0), d.newcomers ? 'xếp trong bảng tính' : ''));
+        tiles.appendChild(tile('Người mới chưa vào nhóm', fmt(d.newcomers, 0), d.newcomers ? 'xếp ở màn Chia nhóm' : ''));
         tiles.appendChild(tile('Khảo sát của lớp', fmt(d.surveys.length, 0), d.surveys.reduce(function (s, x) { return s + x.responses; }, 0) + ' phản hồi'));
         view.appendChild(tiles);
 
@@ -570,7 +570,7 @@
     function classSurveysPanel(d) {
         var p = panel('Khảo sát của lớp');
         if (!d.surveys.length) {
-            p.appendChild(el('div', { class: 'ct-note' }, 'Chưa có đợt khảo sát nào ghi lớp ' + d.cls + '. Tạo trong bảng tính: Class Tool > Khảo sát và thống kê.'));
+            p.appendChild(el('div', { class: 'ct-note' }, 'Chưa có đợt khảo sát nào ghi lớp ' + d.cls + '. Bấm dấu + cạnh mục Khảo sát ở thanh bên, rồi chọn lớp ' + d.cls + ' trong ô Lớp.'));
             return p;
         }
         var t = el('table'), th = el('thead'), tr = el('tr');
@@ -1155,7 +1155,8 @@
             });
             tb.appendChild(tr);
         });
-        t.appendChild(tb); c.appendChild(t);
+        t.appendChild(tb);
+        var wrapT = el('div', { class: 'ct-scroll-x' }); wrapT.appendChild(t); c.appendChild(wrapT);
         var a = cronbach(values, f.rows.length);
         var ends = [f.scale.low ? f.scale.min + ' = ' + f.scale.low : '', f.scale.high ? f.scale.max + ' = ' + f.scale.high : ''].filter(Boolean).join(', ');
         var alphaText = f.rows.length < 2 ? '' : a.alpha === null
@@ -1304,6 +1305,18 @@
         A.root.appendChild(t);
         setTimeout(function () { t.classList.add('out'); setTimeout(function () { t.remove(); }, 400); }, kind === 'err' ? 6000 : 3500);
     }
+    /** A toast with one action button that stays for ms. */
+    function toastAction(msg, label, onAct, ms) {
+        if (!A.root) return;
+        var t = el('div', { class: 'ct-toast ok act', role: 'status' });
+        t.appendChild(el('span', null, msg));
+        var b = el('button', { type: 'button' }, label);
+        var done = false, close = function () { t.classList.add('out'); setTimeout(function () { t.remove(); }, 400); };
+        b.addEventListener('click', function () { if (done) return; done = true; close(); onAct(); });
+        t.appendChild(b);
+        A.root.appendChild(t);
+        setTimeout(function () { if (!done) close(); }, ms || 15000);
+    }
     function fail(e) { toast((e && e.message) || 'Có lỗi xảy ra.', 'err'); }
     function busy(b, on, text) {
         if (!b) return;
@@ -1346,9 +1359,9 @@
         return m;
     }
     /** Destructive actions: the person types the survey code or class name to enable the button. */
-    function confirmTyped(title, text, expect, label, onOk) {
+    function confirmTyped(title, text, expect, label, onOk, okLabel) {
         var inp = input({ type: 'text', autocomplete: 'off', 'aria-label': label });
-        var ok = btn('Xóa vĩnh viễn', 'dangerfill', 'fa-trash');
+        var ok = btn(okLabel || 'Xóa vĩnh viễn', 'dangerfill', 'fa-trash');
         ok.disabled = true;
         var m = modal(title, [el('p', { class: 'ct-modal-text' }, text), field(label, inp)], [btn('Hủy', '', null, function () { m.close(); }), ok]);
         inp.addEventListener('input', function () { ok.disabled = norm(inp.value) !== norm(expect); });
@@ -1818,7 +1831,7 @@
             var byKey = {};
             d.people.forEach(function (p, i) { byKey[p.key] = Object.assign({}, p, { label: personLabel(p, i) }); });
             A.grp = {
-                key: key, cls: r.cls, term: r.term, byKey: byKey, constraints: d.constraints || [], newcomers: (d.newcomers || []).length,
+                key: key, cls: r.cls, term: r.term, byKey: byKey, constraints: d.constraints || [], newcomers: (d.newcomers || []).length, newKeys: d.newcomers || [],
                 active: d.people.filter(function (p) { return !p.stale; }).length,
                 saved: d.saved, preset: keep ? keep.preset : 'diverse', mode: keep ? keep.mode : 'size', value: keep ? keep.value : 5,
                 plan: keep && keep.plan && keep.plan.dirty ? keep.plan : (d.saved ? { kind: 'saved', label: d.saved.label, groups: d.saved.groups.map(cloneGroup), dirty: false } : null)
@@ -1874,10 +1887,30 @@
             sync();
             var notes = [];
             if (G.constraints.length) notes.push('Có ' + G.constraints.length + ' ràng buộc đã khai trong bảng tính; khi chia sẽ tôn trọng.');
-            if (G.saved && G.newcomers) notes.push(G.newcomers + ' người điền form sau lần lưu nhóm gần nhất chưa có nhóm. Chia nhóm ở đây sẽ xếp lại cả lớp; muốn giữ nhóm cũ và chỉ thêm người mới, làm trong bảng tính.');
             notes.forEach(function (t) { p1.appendChild(el('div', { class: 'ct-small' }, t)); });
-            var go1 = btn(G.plan && G.plan.kind === 'new' ? 'Chia lại' : 'Chia nhóm', 'primary', 'fa-shuffle');
-            var row = el('div', { class: 'ct-toolbar', style: 'margin:14px 0 0' }); row.appendChild(go1); p1.appendChild(row);
+            var placing = G.saved && G.newcomers > 0;
+            var go1 = btn(G.saved ? 'Chia lại cả lớp' : (G.plan && G.plan.kind === 'new' ? 'Chia lại' : 'Chia nhóm'), placing ? '' : 'primary', 'fa-shuffle');
+            var row = el('div', { class: 'ct-toolbar', style: 'margin:14px 0 0' });
+            if (placing) {
+                // Late joiners: put them into the saved groups instead of reshuffling everyone.
+                var who = G.newKeys.map(function (k) { return G.byKey[k] ? G.byKey[k].label : ''; }).filter(Boolean);
+                var call1 = el('div', { class: 'ct-callout' });
+                call1.appendChild(el('b', null, G.newcomers + ' người điền form sau lần lưu nhóm gần nhất chưa có nhóm'));
+                call1.appendChild(el('div', null, who.slice(0, 12).join(', ') + (who.length > 12 ? ' và ' + (who.length - 12) + ' người khác' : '') + '.'));
+                call1.appendChild(el('div', { class: 'ct-hint' }, 'Xếp người mới giữ nguyên các nhóm cũ, chỉ thêm từng người vào nhóm hợp nhất theo kiểu chia đang chọn. Chia lại cả lớp sẽ xáo trộn mọi nhóm.'));
+                p1.appendChild(call1);
+                var place = btn('Xếp ' + G.newcomers + ' người mới vào nhóm đã lưu', 'primary', 'fa-user-plus');
+                place.addEventListener('click', function () {
+                    var ps = PRESETS.filter(function (x) { return x.id === G.preset; })[0];
+                    busy(place, true, 'Đang xếp…');
+                    call('adminPlaceNewcomers', [G.cls, G.term, { weights: ps.w }]).then(function (res) {
+                        G.plan = { kind: 'newcomers', label: res.label, groups: res.groups.map(cloneGroup), dirty: true, added: res.added || G.newKeys };
+                        renderGroups();
+                    }).catch(function (e) { busy(place, false); fail(e); });
+                });
+                row.appendChild(place);
+            }
+            row.appendChild(go1); p1.appendChild(row);
             go1.addEventListener('click', function () {
                 if (!computeSizes(G.active, G.mode, G.value)) { toast('Hãy kiểm tra số người mỗi nhóm hoặc số nhóm.', 'err'); num.focus(); return; }
                 var ps = PRESETS.filter(function (x) { return x.id === G.preset; })[0];
@@ -1896,8 +1929,8 @@
             return;
         }
         var plan = G.plan;
-        var title = plan.kind === 'new' ? 'Phương án mới, chưa lưu' : (plan.dirty ? 'Nhóm đã lưu, có thay đổi chưa lưu' : 'Nhóm đã lưu');
-        var save = btn(plan.kind === 'new' ? 'Lưu nhóm' : 'Lưu thay đổi', 'primary', 'fa-floppy-disk');
+        var title = plan.kind === 'new' ? 'Phương án mới, chưa lưu' : plan.kind === 'newcomers' ? 'Nhóm cũ có thêm người mới, chưa lưu' : (plan.dirty ? 'Nhóm đã lưu, có thay đổi chưa lưu' : 'Nhóm đã lưu');
+        var save = btn(plan.kind === 'saved' ? 'Lưu thay đổi' : 'Lưu nhóm', 'primary', 'fa-floppy-disk');
         save.hidden = !plan.dirty;
         var undo = btn('Bỏ thay đổi', '', 'fa-rotate-left', function () {
             G.plan = G.saved ? { kind: 'saved', label: G.saved.label, groups: G.saved.groups.map(cloneGroup), dirty: false } : null;
@@ -1939,7 +1972,9 @@
                 var x = G.byKey[k];
                 if (!x) return;
                 var li = el('li', { class: 'ct-member' + (x.stale ? ' stale' : '') });
-                li.appendChild(el('span', { class: 'nm', title: x.stale ? 'Hồ sơ không còn hiệu lực' : '' }, x.label));
+                var nm = el('span', { class: 'nm', title: x.stale ? 'Hồ sơ không còn hiệu lực' : '' }, x.label);
+                if (plan.added && plan.added.indexOf(k) >= 0) nm.appendChild(el('span', { class: 'ct-new' }, 'Mới'));
+                li.appendChild(nm);
                 var sel = selectOf(names.map(function (n) { return [n, n]; }), g.name, { class: 'ct-move ct-hide-present', 'aria-label': 'Chuyển ' + x.label + ' sang nhóm' });
                 sel.addEventListener('change', function () {
                     var to = plan.groups.filter(function (t) { return t.name === sel.value; })[0];
@@ -1966,7 +2001,7 @@
             var doSave = function () {
                 busy(save, true, 'Đang lưu…');
                 var groups = plan.groups.filter(function (g) { return g.keys.length; }).map(cloneGroup);
-                var label = plan.kind === 'new' ? plan.label : stampLabel(plan.label);
+                var label = plan.kind === 'saved' ? stampLabel(plan.label) : plan.label;
                 call('adminSaveGroups', [G.cls, G.term, groups, label]).then(function (r) {
                     G.plan = null; A.grp = null;
                     return afterChange('Đã lưu ' + r.groups + ' nhóm, ' + r.people + ' người cho lớp ' + G.cls + '.');
@@ -2017,15 +2052,58 @@
             confirmTyped('Xóa hẳn lớp ' + d.cls + (d.term ? ' · ' + d.term : '') + '?',
                 'Lớp sẽ biến khỏi danh sách và khỏi form hồ sơ của học viên, cùng ' + d.people.length + ' hồ sơ, ' + d.constraints + ' ràng buộc' +
                 (d.saved ? ' và ' + d.saved.groups.length + ' nhóm đã lưu' : '') + '.' +
-                (d.surveys.length ? ' ' + d.surveys.length + ' khảo sát của lớp vẫn giữ nguyên kèm phản hồi; xóa khảo sát ở thẻ Soạn câu hỏi nếu cần.' : ''),
+                (d.surveys.length ? ' ' + d.surveys.length + ' khảo sát của lớp vẫn giữ nguyên kèm phản hồi.' : '') +
+                ' Bản sao được giữ 30 ngày: bấm Hoàn tác ngay sau khi xóa, hoặc khôi phục ở Cài đặt và kết nối.',
                 d.cls, 'Gõ tên lớp ' + d.cls + ' để xác nhận', function (typed) {
                     call('adminDeleteClass', [d.cls, d.term, typed]).then(function (r) {
                         A.grp = null;
-                        return afterChange('Đã xóa lớp ' + d.cls + ' cùng ' + r.profiles + ' hồ sơ, ' + r.constraints + ' ràng buộc và ' + r.groups + ' dòng nhóm.');
-                    }).then(function () { go('#/'); }).catch(fail);
-                });
+                        return loadOverview(true).catch(function () { return null; }).then(function () {
+                            go('#/');
+                            toastAction('Đã xóa lớp ' + d.cls + ' cùng ' + r.profiles + ' hồ sơ.', 'Hoàn tác', function () { restoreClass(r.batch, d.cls); });
+                        });
+                    }).catch(fail);
+                }, 'Xóa lớp');
         }));
         return bar;
+    }
+    function restoreClass(batch, name) {
+        return call('adminRestoreClass', [batch]).then(function (r) {
+            return afterChange('Đã khôi phục lớp ' + r.cls + ' với ' + r.profiles + ' hồ sơ' + (r.groups ? ' và nhóm đã lưu' : '') + '.').then(function () { go(classHash(r)); });
+        }).catch(fail);
+    }
+    function deletedPanel() {
+        var p = panel('Lớp đã xóa');
+        var box = el('div'); box.appendChild(el('div', { class: 'ct-muted' }, 'Đang tải…'));
+        p.appendChild(box);
+        call('adminListDeleted').then(function (res) {
+            box.textContent = '';
+            if (!res.items.length) { box.appendChild(el('div', { class: 'ct-muted' }, 'Không có lớp nào đang chờ khôi phục.')); return; }
+            var t = el('table'), th = el('thead'), hr = el('tr');
+            ['Lớp', 'Xóa lúc', 'Hồ sơ', 'Tự xóa hẳn ngày', ''].forEach(function (h, i) { hr.appendChild(el('th', { class: i === 2 ? 'n' : '' }, h)); });
+            th.appendChild(hr); t.appendChild(th);
+            var tb = el('tbody');
+            res.items.forEach(function (it) {
+                var tr = el('tr');
+                tr.appendChild(el('td', null, it.cls + (it.term ? ' · ' + it.term : '')));
+                tr.appendChild(el('td', { class: 'ct-nowrap' }, it.deleted));
+                tr.appendChild(el('td', { class: 'n' }, String(it.profiles)));
+                tr.appendChild(el('td', { class: 'ct-nowrap' }, it.expires));
+                var act = el('td', { class: 'ct-nowrap', style: 'text-align:right' });
+                var back = btn('Khôi phục', 'sm', 'fa-rotate-left');
+                back.addEventListener('click', function () { busy(back, true, 'Đang khôi phục…'); restoreClass(it.batch, it.cls).then(function () { busy(back, false); }); });
+                act.appendChild(back);
+                act.appendChild(btn('Xóa vĩnh viễn', 'sm danger', null, function () {
+                    confirmPlain('Xóa vĩnh viễn lớp ' + it.cls + '?', 'Bản sao ' + it.profiles + ' hồ sơ của lớp sẽ mất hẳn, không khôi phục được nữa.', 'Xóa vĩnh viễn', function () {
+                        call('adminPurgeDeleted', [it.batch]).then(function () { toast('Đã xóa vĩnh viễn lớp ' + it.cls + '.', 'ok'); renderSettings(); }, fail);
+                    });
+                }));
+                tr.appendChild(act);
+                tb.appendChild(tr);
+            });
+            t.appendChild(tb); box.appendChild(t);
+        }, function (e) { box.textContent = ''; box.appendChild(el('div', { class: 'ct-muted' }, (e && e.message) || 'Không tải được danh sách.')); });
+        p.appendChild(el('div', { class: 'ct-small' }, 'Lớp bị xóa được giữ 30 ngày trong một sheet ẩn của bảng tính để khôi phục, sau đó tự xóa hẳn.'));
+        return p;
     }
     function classModal(c) {
         var isNew = !c;
@@ -2129,6 +2207,8 @@
         });
         p2.appendChild(el('div', { class: 'ct-small' }, 'Mật khẩu chỉ lưu dạng băm trong bảng tính. Quên mật khẩu: mở bảng tính, menu Class Tool > Mật khẩu dashboard web để đặt lại.'));
         view.appendChild(p2);
+
+        view.appendChild(deletedPanel());
 
         var p3 = panel('Phím tắt và mẹo trình chiếu');
         var ul = el('ul', { class: 'ct-steps' });
