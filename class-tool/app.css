@@ -143,6 +143,10 @@
 .ct-group li:first-child { border-top: 0; }
 .ct-group li.stale { color: var(--muted); text-decoration: line-through; }
 .ct-group .ct-facts { display: flex; flex-wrap: wrap; gap: 4px; }
+.ct-radios { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.ct-group li.ct-member { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ct-group li.ct-member .nm { min-width: 0; overflow-wrap: anywhere; }
+.ct-group .ct-move { flex: none; font: inherit; font-size: 12px; color: var(--ink2); border: 1px solid var(--line); border-radius: 6px; padding: 1px 4px; background: #fff; max-width: 76px; }
 
 /* QR */
 .ct-qrs { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }

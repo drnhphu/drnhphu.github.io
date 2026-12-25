@@ -178,7 +178,7 @@
         document.removeEventListener('keydown', onKey);
         window.removeEventListener('hashchange', route);
         if (document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () {});
-        A.root.remove(); A.root = null; A.pw = ''; A.ov = null; A.data = null; A.ks = null; A.draft = null; A.picked = null;
+        A.root.remove(); A.root = null; A.pw = ''; A.ov = null; A.data = null; A.ks = null; A.draft = null; A.picked = null; A.grp = null;
         document.body.style.overflow = '';
         history.replaceState(null, '', location.pathname);
         if (A.onLock) A.onLock();
@@ -194,6 +194,7 @@
         var h = (location.hash || '#/').replace(/^#\/?/, '');
         var parts = h.split('/').map(function (x) { try { return decodeURIComponent(x); } catch (e) { return x; } });
         if (parts[0] === 'c' && parts.length >= 2) return { name: 'class', cls: parts[1], term: parts[2] || '' };
+        if (parts[0] === 'g' && parts.length >= 2) return { name: 'groups', cls: parts[1], term: parts[2] || '' };
         if (parts[0] === 's' && parts[1]) return { name: 'survey', code: parts[1], tab: parts[2] === 'edit' || parts[2] === 'responses' ? parts[2] : 'stats' };
         if (parts[0] === 'new') return { name: 'survey', code: 'new', tab: 'edit' };
         if (parts[0] === 'library') return { name: 'library' };
@@ -213,7 +214,8 @@
     function refresh(silent) { loadOverview(true).catch(function () { return null; }).then(function () { if (A.root) load(silent); }); }
     function load(silent) {
         var r = A.cur, view = $('#ct-view');
-        if (silent && (A.root.querySelector('.ct-modal') || r.name === 'library' || r.name === 'settings' || r.tab === 'edit')) return; // never redraw over unsaved edits
+        if (silent && (A.root.querySelector('.ct-modal') || r.name === 'library' || r.name === 'settings' || r.name === 'groups' || r.tab === 'edit')) return; // never redraw over unsaved edits
+        if (r.name === 'groups') { loadGroups(r, false); return; }
         if (r.name === 'settings') { renderSettings(); return; }
         if (r.name === 'library' || r.tab === 'edit') {
             view.replaceChildren(el('div', { class: 'ct-loading' }, 'Đang tải dữ liệu…'));
@@ -301,7 +303,7 @@
     function markNav() {
         if (!A.root) return;
         var r = A.cur || { name: 'overview' };
-        var key = r.name === 'class' ? 'c|' + r.cls + '|' + r.term : r.name === 'survey' ? 's|' + r.code : '';
+        var key = r.name === 'class' || r.name === 'groups' ? 'c|' + r.cls + '|' + r.term : r.name === 'survey' ? 's|' + r.code : '';
         A.root.querySelectorAll('.ct-item').forEach(function (b) {
             var go2 = b.getAttribute('data-go');
             var on = b.getAttribute('data-key') === key || (go2 === '#/' && r.name === 'overview') || (go2 === '#/settings' && r.name === 'settings') || (go2 === '#/library' && r.name === 'library');
@@ -526,7 +528,7 @@
     function groupsPanel(d) {
         var p = panel('Nhóm đã chia');
         if (!d.saved) {
-            p.appendChild(el('div', { class: 'ct-note' }, 'Lớp này chưa lưu nhóm. Chia nhóm trong bảng tính: Class Tool > Mở bảng chia nhóm, rồi bấm Lưu.'));
+            p.appendChild(el('div', { class: 'ct-note' }, 'Lớp này chưa lưu nhóm. Bấm Chia nhóm ở đầu trang, xem trước rồi bấm Lưu.'));
             return p;
         }
         p.appendChild(el('div', { class: 'ct-muted', style: 'margin:-6px 0 12px' }, d.saved.label + ' · ' + d.saved.groups.length + ' nhóm'));
@@ -1730,11 +1732,268 @@
     }
 
     // ---------------------------------------------------------------- classes: actions and editor
+    // ---------------------------------------------------------------- group formation
+    // Same presets and engine as the spreadsheet dialog: the web asks the spreadsheet to form groups,
+    // lets the lecturer move people by hand, and saves through adminSaveGroups.
+    // The data from adminLoadClass holds emails; the screen shows names only (masked email when no name).
+    var PRESETS = [
+        { id: 'diverse', name: 'Đa dạng tối đa', w: { func: 3, ind: 3, level: 1, age: 1, edu: 1, org: 3, exp: 1 },
+          desc: 'Mỗi nhóm trộn khác chức năng, khác ngành, tránh người cùng công ty, số năm kinh nghiệm trung bình giữa các nhóm gần nhau. Hợp với bài tập tình huống tổng hợp.' },
+        { id: 'mixFunc', name: 'Trộn khác chức năng', w: { func: 3, org: 1 },
+          desc: 'Ưu tiên mỗi nhóm có đủ góc nhìn chức năng (kinh doanh, tài chính, vận hành...). Hợp với bài lập kế hoạch kinh doanh.' },
+        { id: 'mixInd', name: 'Trộn khác ngành', w: { ind: 3, org: 1 },
+          desc: 'Ưu tiên mỗi nhóm có người từ nhiều ngành. Hợp với bài so sánh mô hình kinh doanh giữa các ngành.' },
+        { id: 'balExp', name: 'Cân bằng kinh nghiệm', w: { exp: 3 },
+          desc: 'Mỗi nhóm có cả người nhiều và ít năm kinh nghiệm, các nhóm có mặt bằng kinh nghiệm gần nhau. Hợp khi muốn người đi trước kèm người mới.' },
+        { id: 'gatFunc', name: 'Gom cùng chức năng', w: { func: -3 },
+          desc: 'Người cùng chức năng làm chung nhóm. Hợp với bài tập cần chuyên môn sâu, ví dụ nhóm tài chính phân tích báo cáo.' },
+        { id: 'gatInd', name: 'Gom cùng ngành', w: { ind: -3 },
+          desc: 'Người cùng ngành làm chung nhóm. Hợp với bài phân tích ngành hoặc chia sẻ thực tiễn trong ngành.' },
+        { id: 'gatLevel', name: 'Gom cùng cấp bậc', w: { level: -3 },
+          desc: 'Người cùng cấp bậc làm chung nhóm, ví dụ quản lý cấp cao thảo luận với nhau, tránh ngại phát biểu trước cấp trên.' },
+        { id: 'gatExp', name: 'Gom theo số năm kinh nghiệm', w: { exp: -3 },
+          desc: 'Người có số năm kinh nghiệm gần nhau làm chung nhóm. Hợp khi bài tập chia theo độ khó.' },
+        { id: 'random', name: 'Ngẫu nhiên', w: {},
+          desc: 'Chia ngẫu nhiên, chỉ tôn trọng ràng buộc. Hợp với hoạt động khởi động hoặc làm quen.' }
+    ];
+    var GROUP_CATS = ['func', 'ind', 'level', 'age', 'edu', 'org'];
+    function groupHash(c) { return '#/g/' + encodeURIComponent(c.cls) + '/' + encodeURIComponent(c.term); }
+    function personLabel(p, i) {
+        if (p.name) return p.name;
+        if (p.email) return String(p.email).split('@')[0].slice(0, 3) + '…';
+        return 'Học viên ' + (i + 1);
+    }
+    function computeSizes(n, mode, value) {
+        value = Math.floor(Number(value));
+        if (!(value >= 1) || n < 1) return null;
+        if (mode !== 'count' && value < 2) return null;
+        var k = mode === 'count' ? value : Math.ceil(n / value);
+        k = Math.max(1, Math.min(n, k));
+        var base = Math.floor(n / k), extra = n % k, sizes = [];
+        for (var g = 0; g < k; g++) sizes.push(base + (g < extra ? 1 : 0));
+        return sizes;
+    }
+    /** Port of groupStats_ in Code.gs, so a manual move updates the figures at once. */
+    function groupStatsLocal(byKey, groups, constraints) {
+        var where = {}, flagged = {}, violations = [];
+        groups.forEach(function (g) { g.keys.forEach(function (k) { where[k] = g.name; }); });
+        constraints.forEach(function (c) {
+            var ga = where[c.k1], gb = where[c.k2];
+            if (!ga || !gb) return;
+            var together = norm(c.type) === norm('Chung nhóm');
+            if (together ? ga === gb : ga !== gb) return;
+            var a = byKey[c.k1], b = byKey[c.k2];
+            violations.push(a.label + ' và ' + b.label + ': cần ' + String(c.type).toLowerCase() + ' nhưng đang ở ' + (ga === gb ? ga : ga + ' và ' + gb));
+            flagged[ga] = flagged[gb] = true;
+        });
+        return {
+            violations: violations,
+            groups: groups.map(function (g) {
+                var ps = g.keys.map(function (k) { return byKey[k]; }).filter(Boolean);
+                var st = { name: g.name, size: g.keys.length, distinct: {}, blau: {}, exp: null, sameOrg: [], flagged: !!flagged[g.name] };
+                GROUP_CATS.forEach(function (c) {
+                    var cnt = {}, label = {}, filled = 0;
+                    ps.forEach(function (p) { var v = norm(p[c]); if (!v) return; cnt[v] = (cnt[v] || 0) + 1; if (!label[v]) label[v] = p[c]; filled++; });
+                    var vals = Object.keys(cnt);
+                    st.distinct[c] = vals.length;
+                    if (c === 'func' || c === 'ind') st.blau[c] = filled ? round2(1 - vals.reduce(function (s, v) { return s + Math.pow(cnt[v] / filled, 2); }, 0)) : null;
+                    if (c === 'org') vals.forEach(function (v) { if (cnt[v] > 1) st.sameOrg.push(label[v] + ' (' + cnt[v] + ')'); });
+                });
+                var xs = ps.map(function (p) { return p.exp; }).filter(function (v) { return typeof v === 'number'; });
+                if (xs.length) st.exp = { mean: round1(xs.reduce(function (s, v) { return s + v; }, 0) / xs.length), min: Math.min.apply(null, xs), max: Math.max.apply(null, xs) };
+                return st;
+            })
+        };
+    }
+    function round2(v) { return Math.round(v * 100) / 100; }
+    function loadGroups(r, silent) {
+        var view = $('#ct-view');
+        var key = r.cls + '\u0001' + r.term;
+        if (A.grp && A.grp.key === key && silent) return;
+        if (!silent) { view.replaceChildren(el('div', { class: 'ct-loading' }, 'Đang tải dữ liệu…')); setTitle('Chia nhóm · ' + r.cls, r.term); }
+        call('adminLoadClass', [r.cls, r.term]).then(function (d) {
+            if (A.cur !== r) return;
+            stamp();
+            var keep = A.grp && A.grp.key === key ? A.grp : null; // an unsaved plan survives a visit elsewhere
+            var byKey = {};
+            d.people.forEach(function (p, i) { byKey[p.key] = Object.assign({}, p, { label: personLabel(p, i) }); });
+            A.grp = {
+                key: key, cls: r.cls, term: r.term, byKey: byKey, constraints: d.constraints || [], newcomers: (d.newcomers || []).length,
+                active: d.people.filter(function (p) { return !p.stale; }).length,
+                saved: d.saved, preset: keep ? keep.preset : 'diverse', mode: keep ? keep.mode : 'size', value: keep ? keep.value : 5,
+                plan: keep && keep.plan && keep.plan.dirty ? keep.plan : (d.saved ? { kind: 'saved', label: d.saved.label, groups: d.saved.groups.map(cloneGroup), dirty: false } : null)
+            };
+            renderGroups();
+        }, showError);
+    }
+    function cloneGroup(g) { return { name: g.name, keys: g.keys.slice() }; }
+    function renderGroups() {
+        var G = A.grp, view = $('#ct-view');
+        setTitle('Chia nhóm · ' + G.cls, [G.term, G.active + ' hồ sơ hợp lệ'].filter(Boolean).join(' · '));
+        view.textContent = '';
+        var back = el('div', { class: 'ct-toolbar ct-hide-present' });
+        back.appendChild(btn('Về lớp ' + G.cls, '', 'fa-arrow-left', function () { go(classHash(G)); }));
+        view.appendChild(back);
+
+        // Settings
+        var p1 = panel('Cách chia');
+        if (G.active < 2) {
+            p1.appendChild(el('div', { class: 'ct-note' }, 'Lớp cần ít nhất 2 hồ sơ hợp lệ để chia nhóm. Mở form hồ sơ và cho học viên quét mã QR trước.'));
+            view.appendChild(p1);
+        } else {
+            p1.classList.add('ct-hide-present');
+            var grid = el('div', { class: 'ct-grid2' });
+            var preset = selectOf(PRESETS.map(function (x) { return [x.id, x.name]; }), G.preset);
+            var desc = el('span', { class: 'ct-hint' });
+            var fPreset = field('Kiểu chia', preset); fPreset.appendChild(desc);
+            var modeWrap = el('div', { class: 'ct-field' });
+            modeWrap.appendChild(el('span', { class: 'ct-label' }, 'Chia theo'));
+            var radios = el('div', { class: 'ct-radios' });
+            var rSize = el('input', { type: 'radio', name: 'ct-gmode', value: 'size' }), rCount = el('input', { type: 'radio', name: 'ct-gmode', value: 'count' });
+            rSize.checked = G.mode !== 'count'; rCount.checked = G.mode === 'count';
+            var l1 = el('label', { class: 'ct-check' }); l1.appendChild(rSize); l1.appendChild(document.createTextNode(' Số người mỗi nhóm'));
+            var l2 = el('label', { class: 'ct-check' }); l2.appendChild(rCount); l2.appendChild(document.createTextNode(' Số nhóm'));
+            var num = input({ type: 'number', min: '1', max: String(G.active), 'aria-label': 'Số người mỗi nhóm hoặc số nhóm', style: 'width:90px' }, G.value);
+            radios.appendChild(l1); radios.appendChild(l2); radios.appendChild(num);
+            modeWrap.appendChild(radios);
+            var prev = el('span', { class: 'ct-hint' });
+            modeWrap.appendChild(prev);
+            grid.appendChild(fPreset); grid.appendChild(modeWrap);
+            p1.appendChild(grid);
+            var sync = function () {
+                G.preset = preset.value; G.mode = rCount.checked ? 'count' : 'size'; G.value = num.value;
+                desc.textContent = PRESETS.filter(function (x) { return x.id === G.preset; })[0].desc;
+                var sizes = computeSizes(G.active, G.mode, G.value);
+                if (!sizes) { prev.textContent = 'Số chưa hợp lệ.'; return; }
+                var cnt = {};
+                sizes.forEach(function (s) { cnt[s] = (cnt[s] || 0) + 1; });
+                prev.textContent = sizes.length + ' nhóm: ' + Object.keys(cnt).sort(function (a, b) { return b - a; }).map(function (s) { return cnt[s] + ' nhóm ' + s + ' người'; }).join(', ');
+            };
+            [preset, rSize, rCount].forEach(function (x) { x.addEventListener('change', sync); });
+            num.addEventListener('input', sync);
+            sync();
+            var notes = [];
+            if (G.constraints.length) notes.push('Có ' + G.constraints.length + ' ràng buộc đã khai trong bảng tính; khi chia sẽ tôn trọng.');
+            if (G.saved && G.newcomers) notes.push(G.newcomers + ' người điền form sau lần lưu nhóm gần nhất chưa có nhóm. Chia nhóm ở đây sẽ xếp lại cả lớp; muốn giữ nhóm cũ và chỉ thêm người mới, làm trong bảng tính.');
+            notes.forEach(function (t) { p1.appendChild(el('div', { class: 'ct-small' }, t)); });
+            var go1 = btn(G.plan && G.plan.kind === 'new' ? 'Chia lại' : 'Chia nhóm', 'primary', 'fa-shuffle');
+            var row = el('div', { class: 'ct-toolbar', style: 'margin:14px 0 0' }); row.appendChild(go1); p1.appendChild(row);
+            go1.addEventListener('click', function () {
+                if (!computeSizes(G.active, G.mode, G.value)) { toast('Hãy kiểm tra số người mỗi nhóm hoặc số nhóm.', 'err'); num.focus(); return; }
+                var ps = PRESETS.filter(function (x) { return x.id === G.preset; })[0];
+                busy(go1, true, 'Đang chia…');
+                call('adminFormGroups', [G.cls, G.term, { mode: G.mode, value: Number(G.value), weights: ps.w, presetName: ps.name }]).then(function (res) {
+                    G.plan = { kind: 'new', label: res.label, groups: res.groups.map(cloneGroup), dirty: true };
+                    renderGroups();
+                }).catch(function (e) { busy(go1, false); fail(e); });
+            });
+            view.appendChild(p1);
+        }
+
+        // Result
+        if (!G.plan) {
+            if (G.active >= 2) view.appendChild(el('div', { class: 'ct-note' }, 'Lớp chưa có nhóm đã lưu. Chọn cách chia rồi bấm Chia nhóm.'));
+            return;
+        }
+        var plan = G.plan;
+        var title = plan.kind === 'new' ? 'Phương án mới, chưa lưu' : (plan.dirty ? 'Nhóm đã lưu, có thay đổi chưa lưu' : 'Nhóm đã lưu');
+        var save = btn(plan.kind === 'new' ? 'Lưu nhóm' : 'Lưu thay đổi', 'primary', 'fa-floppy-disk');
+        save.hidden = !plan.dirty;
+        var undo = btn('Bỏ thay đổi', '', 'fa-rotate-left', function () {
+            G.plan = G.saved ? { kind: 'saved', label: G.saved.label, groups: G.saved.groups.map(cloneGroup), dirty: false } : null;
+            renderGroups();
+        });
+        undo.hidden = !plan.dirty;
+        var p2 = panel(title, [undo, save]);
+        var st = groupStatsLocal(G.byKey, plan.groups, G.constraints);
+        var total = plan.groups.reduce(function (s, g) { return s + g.keys.length; }, 0);
+        var bf = st.groups.map(function (g) { return g.blau.func; }).filter(function (v) { return v !== null; });
+        var bi = st.groups.map(function (g) { return g.blau.ind; }).filter(function (v) { return v !== null; });
+        var means = st.groups.map(function (g) { return g.exp ? g.exp.mean : null; }).filter(function (v) { return v !== null; });
+        var avg = function (xs) { return xs.reduce(function (s, v) { return s + v; }, 0) / xs.length; };
+        var parts = [total + ' người', plan.groups.length + ' nhóm'];
+        if (bf.length) parts.push('độ đa dạng chức năng (Blau) trung bình ' + fmt(avg(bf), 2));
+        if (bi.length) parts.push('ngành ' + fmt(avg(bi), 2));
+        if (means.length) parts.push('kinh nghiệm trung bình mỗi nhóm từ ' + fmt(Math.min.apply(null, means)) + ' đến ' + fmt(Math.max.apply(null, means)) + ' năm');
+        p2.appendChild(el('div', { class: 'ct-muted', style: 'margin:-6px 0 12px' }, plan.label + ' · ' + parts.join(' · ')));
+        if (st.violations.length) {
+            var w = el('div', { class: 'ct-warnbox ct-hide-present', style: 'margin-bottom:12px' });
+            w.textContent = 'Chưa thỏa ' + st.violations.length + ' ràng buộc: ' + st.violations.join('; ') + '.';
+            p2.appendChild(w);
+        }
+        var names = plan.groups.map(function (g) { return g.name; });
+        var gridG = el('div', { class: 'ct-groups' });
+        plan.groups.forEach(function (g, gi) {
+            var s = st.groups[gi];
+            var box = el('div', { class: 'ct-group' + (s.flagged ? ' flag' : '') });
+            var h = el('h3'); h.appendChild(document.createTextNode(g.name)); h.appendChild(el('span', null, g.keys.length + ' người'));
+            box.appendChild(h);
+            var facts = el('div', { class: 'ct-facts' });
+            if (s.distinct.func) facts.appendChild(el('span', { class: 'ct-chip' }, s.distinct.func + ' chức năng'));
+            if (s.distinct.ind) facts.appendChild(el('span', { class: 'ct-chip' }, s.distinct.ind + ' ngành'));
+            if (s.exp) facts.appendChild(el('span', { class: 'ct-chip' }, 'KN TB ' + fmt(s.exp.mean) + ' năm'));
+            if (s.sameOrg.length) facts.appendChild(el('span', { class: 'ct-chip warn', title: s.sameOrg.join(', ') }, 'Cùng công ty'));
+            if (facts.children.length) box.appendChild(facts);
+            var ul = el('ul');
+            g.keys.forEach(function (k) {
+                var x = G.byKey[k];
+                if (!x) return;
+                var li = el('li', { class: 'ct-member' + (x.stale ? ' stale' : '') });
+                li.appendChild(el('span', { class: 'nm', title: x.stale ? 'Hồ sơ không còn hiệu lực' : '' }, x.label));
+                var sel = selectOf(names.map(function (n) { return [n, n]; }), g.name, { class: 'ct-move ct-hide-present', 'aria-label': 'Chuyển ' + x.label + ' sang nhóm' });
+                sel.addEventListener('change', function () {
+                    var to = plan.groups.filter(function (t) { return t.name === sel.value; })[0];
+                    if (!to || to === g) return;
+                    g.keys.splice(g.keys.indexOf(k), 1);
+                    to.keys.push(k);
+                    plan.dirty = true;
+                    keepScroll(renderGroups);
+                    toast('Đã chuyển ' + x.label + ' sang ' + to.name + '. Nhớ bấm Lưu.', 'ok');
+                });
+                li.appendChild(sel);
+                ul.appendChild(li);
+            });
+            if (!g.keys.length) ul.appendChild(el('li', { class: 'ct-muted' }, 'Nhóm trống'));
+            box.appendChild(ul);
+            gridG.appendChild(box);
+        });
+        p2.appendChild(gridG);
+        p2.appendChild(el('div', { class: 'ct-small ct-hide-present' }, 'Đổi nhóm của một người bằng ô chọn cạnh tên; số liệu của các nhóm tính lại ngay. Chỉ lưu vào bảng tính khi bấm Lưu.'));
+        view.appendChild(p2);
+
+        save.addEventListener('click', function () {
+            var empty = plan.groups.filter(function (g) { return !g.keys.length; });
+            var doSave = function () {
+                busy(save, true, 'Đang lưu…');
+                var groups = plan.groups.filter(function (g) { return g.keys.length; }).map(cloneGroup);
+                var label = plan.kind === 'new' ? plan.label : stampLabel(plan.label);
+                call('adminSaveGroups', [G.cls, G.term, groups, label]).then(function (r) {
+                    G.plan = null; A.grp = null;
+                    return afterChange('Đã lưu ' + r.groups + ' nhóm, ' + r.people + ' người cho lớp ' + G.cls + '.');
+                }).then(function () { if (A.cur && A.cur.name === 'groups') loadGroups(A.cur, false); }).catch(function (e) { busy(save, false); fail(e); });
+            };
+            if (G.saved && plan.kind === 'new') {
+                var ok = btn('Lưu và thay nhóm cũ', 'primary', 'fa-floppy-disk');
+                var m = modal('Thay nhóm đã lưu?', [el('p', { class: 'ct-modal-text' }, 'Lớp ' + G.cls + ' đang có ' + G.saved.groups.length + ' nhóm lưu lúc ' + G.saved.label + '. Lưu phương án mới sẽ thay toàn bộ nhóm cũ.' +
+                    (empty.length ? ' Các nhóm trống (' + empty.map(function (g) { return g.name; }).join(', ') + ') sẽ bị bỏ.' : ''))],
+                    [btn('Hủy', '', null, function () { m.close(); }), ok]);
+                ok.addEventListener('click', function () { m.close(); doSave(); });
+            } else doSave();
+        });
+    }
+    /** "07/12/2026 10:00 · Đa dạng tối đa" keeps its preset name, with the time of the hand edit. */
+    function stampLabel(label) {
+        var d = new Date(), p = function (n) { return (n < 10 ? '0' : '') + n; };
+        var rest = String(label || '').split(' · ').slice(1).join(' · ');
+        return p(d.getDate()) + '/' + p(d.getMonth() + 1) + '/' + d.getFullYear() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ' · ' + (rest ? rest + ', chỉnh tay' : 'Chỉnh tay');
+    }
+
     function classMeta(cls, term) { return ((A.ov && A.ov.classes) || []).filter(function (c) { return c.cls === cls && c.term === term; })[0] || null; }
     function classActions(d) {
         var bar = el('div', { class: 'ct-toolbar ct-hide-present' });
+        bar.appendChild(btn('Chia nhóm', 'primary', 'fa-people-group', function () { go(groupHash(d)); }));
         var open = d.status === 'Mở';
-        var tog = btn(open ? 'Đóng form hồ sơ' : 'Mở form hồ sơ', open ? '' : 'primary', open ? 'fa-lock' : 'fa-lock-open');
+        var tog = btn(open ? 'Đóng form hồ sơ' : 'Mở form hồ sơ', '', open ? 'fa-lock' : 'fa-lock-open');
         tog.addEventListener('click', function () {
             busy(tog, true, 'Đang lưu…');
             call('adminSaveClass', [{ cls: d.cls, term: d.term, status: open ? 'Đóng' : 'Mở' }]).then(function () {
@@ -1744,7 +2003,7 @@
         bar.appendChild(tog);
         bar.appendChild(btn('Mã QR form hồ sơ', '', 'fa-qrcode', function () { qrFull('Hồ sơ chia nhóm · ' + d.cls, formBase(A.ov && A.ov.baseUrl), null); }));
         bar.appendChild(btn('Sửa lớp', '', 'fa-pen', function () { classModal(classMeta(d.cls, d.term) || { cls: d.cls, term: d.term, status: d.status }); }));
-        bar.appendChild(btn('Xóa dữ liệu lớp', 'danger', 'fa-trash', function () {
+        bar.appendChild(btn('Xóa dữ liệu, giữ lớp', 'danger', 'fa-eraser', function () {
             confirmTyped('Xóa dữ liệu lớp ' + d.cls + (d.term ? ' · ' + d.term : '') + '?',
                 'Sẽ xóa ' + d.people.length + ' hồ sơ học viên, ' + d.constraints + ' ràng buộc' + (d.saved ? ' và ' + d.saved.groups.length + ' nhóm đã lưu' : '') +
                 ' của lớp này. Lớp vẫn còn trong danh sách nên link form vẫn dùng được để thu lại từ đầu. Lớp khác không bị ảnh hưởng.',
@@ -1752,6 +2011,18 @@
                     call('adminDeleteClassData', [d.cls, d.term, typed]).then(function (r) {
                         return afterChange('Đã xóa ' + r.profiles + ' hồ sơ, ' + r.constraints + ' ràng buộc và ' + r.groups + ' dòng nhóm của lớp ' + d.cls + '.');
                     }).then(function () { load(true); }).catch(fail);
+                });
+        }));
+        bar.appendChild(btn('Xóa lớp', 'danger', 'fa-trash', function () {
+            confirmTyped('Xóa hẳn lớp ' + d.cls + (d.term ? ' · ' + d.term : '') + '?',
+                'Lớp sẽ biến khỏi danh sách và khỏi form hồ sơ của học viên, cùng ' + d.people.length + ' hồ sơ, ' + d.constraints + ' ràng buộc' +
+                (d.saved ? ' và ' + d.saved.groups.length + ' nhóm đã lưu' : '') + '.' +
+                (d.surveys.length ? ' ' + d.surveys.length + ' khảo sát của lớp vẫn giữ nguyên kèm phản hồi; xóa khảo sát ở thẻ Soạn câu hỏi nếu cần.' : ''),
+                d.cls, 'Gõ tên lớp ' + d.cls + ' để xác nhận', function (typed) {
+                    call('adminDeleteClass', [d.cls, d.term, typed]).then(function (r) {
+                        A.grp = null;
+                        return afterChange('Đã xóa lớp ' + d.cls + ' cùng ' + r.profiles + ' hồ sơ, ' + r.constraints + ' ràng buộc và ' + r.groups + ' dòng nhóm.');
+                    }).then(function () { go('#/'); }).catch(fail);
                 });
         }));
         return bar;
